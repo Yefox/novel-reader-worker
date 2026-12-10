@@ -75,6 +75,25 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
 5. 修改配置
    重新执行对应的 `wrangler secret put ...`，然后运行 `npm run deploy` 使其生效。前端无需改动，也没有设置入口。
 
+## 访问口令保护（可选）
+
+给整个站点加一道口令：访问者需输入口令才能进入，验证通过后浏览器保存 30 天。
+
+1. 新增一个 Secret（控制台或命令行二选一）：
+   ```bash
+   npx wrangler secret put APP_PASSWORD
+   ```
+   控制台方式：Worker → Settings → Variables and Secrets → Add → 类型选 Secret，名称 `APP_PASSWORD`。
+2. 重新 `npm run deploy`（或在控制台点 Deploy）。
+3. 再次访问站点，会先看到「访问验证」页面；输入口令即可进入。
+
+说明：
+- 未设置 `APP_PASSWORD` 时不启用保护，站点行为与之前一致。
+- 口令校验在 Worker 服务端完成，验证通过后写入 HttpOnly Cookie，前端无法绕过。
+- 退出登录：访问 `https://你的域名/api/logout`。
+- Cookie 仅在 HTTPS 下带 `Secure` 标志；本地 `wrangler dev` 明文 HTTP 下也能正常测试。
+- 所有请求（含静态资源）都会先经过 Worker，因此静态页面同样受保护。
+
 ---
 
 ## 免费额度与限制

@@ -260,12 +260,135 @@ async function handleApi(request, env, url) {
   return fail(404, '接口不存在');
 }
 
+// ---------------------------------------------------------------- access gate --
+const AUTH_COOKIE = 'novel_auth';
+const AUTH_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function expectedToken(env) {
+  return sha256Hex('novel-auth:' + String(env.APP_PASSWORD || ''));
+}
+
+function cookieValue(request, name) {
+  const raw = request.headers.get('Cookie') || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+}
+
+async function isAuthed(request, env) {
+  const password = String(env.APP_PASSWORD || '');
+  if (!password) return true; // 未设置口令时不启用保护
+  return cookieValue(request, AUTH_COOKIE) === await expectedToken(env);
+}
+
+function loginPage() {
+  const html = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>访问验证 · 阅架</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:-apple-system,"Microsoft YaHei",sans-serif;background:#f5f7fa;color:#1f2937}
+@media(prefers-color-scheme:dark){body{background:#0f172a;color:#e5e7eb}}
+.card{width:min(92vw,360px);padding:28px;background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+@media(prefers-color-scheme:dark){.card{background:#1e293b;border-color:#334155}}
+h1{font-size:18px;margin:0 0 6px;font-weight:600}
+p{margin:0 0 20px;font-size:13px;color:#6b7280}
+input{width:100%;padding:10px 12px;font-size:14px;border:1px solid #d1d5db;border-radius:8px;background:transparent;color:inherit;outline:none}
+input:focus{border-color:#2563eb}
+button{width:100%;margin-top:14px;padding:10px;font-size:14px;color:#fff;background:#2563eb;border:0;border-radius:8px;cursor:pointer}
+.msg{margin-top:12px;font-size:13px;color:#dc2626;min-height:18px}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>阅架 · 访问验证</h1>
+<p>请输入访问口令以继续阅读</p>
+<input id="pw" type="password" placeholder="访问口令" autocomplete="current-password" autofocus>
+<button id="go">进入</button>
+<div class="msg" id="msg"></div>
+</div>
+<script>
+async function login(){
+  var pw=document.getElementById('pw').value;
+  var msg=document.getElementById('msg');
+  msg.textContent='';
+  try{
+    var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});
+    if(r.ok){location.reload();return;}
+    var d=await r.json().catch(function(){return {};});
+    msg.textContent=d.error||'口令错误，请重试';
+  }catch(e){msg.textContent='网络错误，请重试';}
+}
+document.getElementById('go').onclick=login;
+document.getElementById('pw').addEventListener('keydown',function(e){if(e.key==='Enter')login();});
+</script>
+</body>
+</html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
+}
+
+function cookieHeader(token, url, maxAge) {
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  return AUTH_COOKIE + '=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + secure;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) {
-      return handleApi(request, env, url);
+    const protectedSite = !!String(env.APP_PASSWORD || '');
+
+    // 登录 / 登出 / 状态（始终可用，不受保护）
+    if (url.pathname === '/api/login' && request.method === 'POST') {
+      let password = '';
+      try { password = String((await request.json()).password || ''); } catch { /* ignore */ }
+      const input = await sha256Hex('novel-auth:' + password);
+      const expect = await expectedToken(env);
+      if (input !== expect) return fail(401, '口令错误');
+      const res = json({ ok: true });
+      res.headers.set('Set-Cookie', cookieHeader(expect, url, AUTH_MAX_AGE));
+      return res;
     }
+
+    if (url.pathname === '/api/logout') {
+      const res = json({ ok: true });
+      res.headers.set('Set-Cookie', cookieHeader('', url, 0));
+      return res;
+    }
+
+    if (url.pathname === '/api/auth') {
+      return json({
+        protected: protectedSite,
+        authenticated: protectedSite ? await isAuthed(request, env) : true
+      });
+    }
+
+    // 其余请求：需要口令
+    if (protectedSite && !(await isAuthed(request, env))) {
+      if (url.pathname.startsWith('/api/')) return fail(401, '需要访问口令');
+      return loginPage();
+    }
+
+    if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
     return env.ASSETS.fetch(request);
   }
 };
