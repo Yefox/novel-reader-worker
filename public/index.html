@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>阅架 · WebDAV 小说阅读器</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="brand" id="brandHome" title="返回书架">
+        <span class="brand-mark">阅</span>
+        <span class="brand-name">阅架</span>
+        <span class="brand-sub">WebDAV 小说阅读器</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btnLibrary" title="书架 / 最近阅读">
+          <svg viewBox="0 0 24 24"><path d="M4 4h6v16H4zM14 4h6v16h-6z"/></svg>
+          <span>书架</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主体：侧栏 + 内容 -->
+    <div class="layout">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-head">
+          <div class="sidebar-title" id="sidebarTitle">我的网盘</div>
+          <button class="small-btn" id="btnRefresh" title="刷新目录">刷新</button>
+        </div>
+        <div class="pathbar" id="pathbar"></div>
+        <div class="searchbox">
+          <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 1-4.2 10.3l-3.6 3.6-1.4-1.4 3.6-3.6A6 6 0 0 1 10 4zm0 2a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>
+          <input type="text" id="searchInput" placeholder="搜索当前目录…" autocomplete="off">
+        </div>
+        <div class="file-list" id="fileList">
+          <div class="empty-hint">正在连接…</div>
+        </div>
+        <div class="sidebar-foot">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="statusText">正在检查配置…</span>
+        </div>
+      </aside>
+
+      <main class="content" id="content">
+        <!-- 欢迎 / 书架 -->
+        <section class="welcome" id="welcomeView">
+          <div class="welcome-card">
+            <div class="welcome-illustration">
+              <div class="book b1"></div><div class="book b2"></div><div class="book b3"></div>
+            </div>
+            <h1>把网盘里的书，搬进浏览器</h1>
+            <p>网站已连接 WebDAV 网盘，可直接在线阅读 TXT、EPUB、PDF 小说，自动记住阅读进度。网盘信息由管理员在 Worker Secrets 中配置。</p>
+            <div class="welcome-actions">
+              <button class="primary-btn" id="btnBrowse">浏览网盘文件</button>
+            </div>
+            <div class="feature-row">
+              <div class="feature"><strong>多格式</strong><span>TXT / EPUB / PDF / HTML</span></div>
+              <div class="feature"><strong>中文友好</strong><span>自动识别 GBK 编码</span></div>
+              <div class="feature"><strong>续读</strong><span>进度与书签本地保存</span></div>
+            </div>
+          </div>
+          <div class="shelf-section" id="shelfSection" hidden>
+            <div class="section-head"><h2>最近阅读</h2><button class="link-btn" id="btnClearShelf">清空记录</button></div>
+            <div class="shelf" id="shelf"></div>
+          </div>
+        </section>
+
+        <!-- 阅读器 -->
+        <section class="reader" id="readerView" hidden>
+          <div class="reader-toolbar">
+            <div class="reader-info">
+              <button class="tool-btn" id="btnBack" title="返回文件列表">← 返回</button>
+              <span class="reader-title" id="readerTitle">书名</span>
+              <span class="reader-meta" id="readerMeta"></span>
+            </div>
+            <div class="reader-tools">
+              <button class="tool-btn" id="btnToc" title="目录">目录</button>
+              <button class="tool-btn" id="btnBookmark" title="添加书签">☆ 书签</button>
+              <button class="tool-btn" id="btnReaderSettings" title="阅读设置">Aa 设置</button>
+            </div>
+          </div>
+          <div class="reader-body" id="readerBody">
+            <div class="reader-loading" id="readerLoading">正在加载书籍…</div>
+            <div class="reader-content" id="readerContent"></div>
+            <div class="pdf-pages" id="pdfPages" hidden></div>
+            <div class="epub-host" id="epubHost" hidden><div id="epub-viewer"></div></div>
+          </div>
+          <div class="reader-footer">
+            <input type="range" id="progressRange" min="0" max="1000" value="0">
+            <span class="progress-label" id="progressLabel">0%</span>
+          </div>
+          <div class="toc-panel" id="tocPanel" hidden>
+            <div class="panel-head"><strong>目录</strong><button class="small-btn" id="btnCloseToc">关闭</button></div>
+            <div class="toc-list" id="tocList"></div>
+          </div>
+          <div class="reader-settings-panel" id="readerSettingsPanel" hidden>
+            <div class="panel-head"><strong>阅读设置</strong><button class="small-btn" id="btnCloseReaderSettings">关闭</button></div>
+            <div class="setting-row"><label>字号</label><button class="step-btn" data-act="font-dec">−</button><span id="fontSizeLabel">20px</span><button class="step-btn" data-act="font-inc">＋</button></div>
+            <div class="setting-row"><label>行距</label><button class="step-btn" data-act="line-dec">−</button><span id="lineHeightLabel">1.9</span><button class="step-btn" data-act="line-inc">＋</button></div>
+            <div class="setting-row"><label>宽度</label><button class="step-btn" data-act="width-dec">−</button><span id="widthLabel">760px</span><button class="step-btn" data-act="width-inc">＋</button></div>
+            <div class="setting-row"><label>主题</label>
+              <div class="theme-picker">
+                <button class="theme-dot theme-light active" data-theme="light" title="纸张"></button>
+                <button class="theme-dot theme-sepia" data-theme="sepia" title="羊皮纸"></button>
+                <button class="theme-dot theme-dark" data-theme="dark" title="夜间"></button>
+              </div>
+            </div>
+            <div class="setting-row"><label>翻页</label>
+              <div class="paginate-picker">
+                <button class="pill active" data-paginate="scroll">滚动</button>
+                <button class="pill" data-paginate="page">分页</button>
+              </div>
+            </div>
+            <p class="panel-tip">提示：阅读进度会自动保存到本机浏览器。</p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="vendor/jszip.min.js"></script>
+  <script src="vendor/epub.min.js"></script>
+  <script src="vendor/pdf.min.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/reader.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

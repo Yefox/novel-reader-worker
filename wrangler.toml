@@ -1,0 +1,10 @@
+name = "novel-webdav-reader"
+main = "src/index.js"
+compatibility_date = "2026-12-10"
+compatibility_flags = ["nodejs_compat"]
+
+# 静态资源交给 Workers Assets；只有 /api/* 走 Worker 脚本
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
