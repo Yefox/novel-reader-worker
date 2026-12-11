@@ -67,7 +67,7 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
    ```bash
    npm run deploy
    ```
-   首次部署会得到一个 `https://novel-webdav-reader.<你的子域>.workers.dev` 地址。
+   首次部署会得到一个 `https://novel-reader-worker.<你的子域>.workers.dev` 地址。
 
 4. 绑定自己的域名（可选）
    在 Cloudflare 控制台进入该 Worker → **Settings → Domains & Routes → Custom Domain**，添加域名即可。也可以在 `wrangler.toml` 里配置 `routes`。
