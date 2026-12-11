@@ -321,3 +321,9 @@ body[data-paginate="page"] .reader-content h2.chapter { break-before: page; }
   .icon-btn span { display: none; }
   .form-row { flex-direction: column; gap: 0; }
 }
+
+/* 手机端阅读时隐藏网盘目录，正文占满屏幕；返回书架自动恢复 */
+@media (max-width: 700px) {
+  body.reading .sidebar { display: none; }
+}
+body.is-mobile.reading .sidebar { display: none; }

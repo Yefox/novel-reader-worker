@@ -4,6 +4,11 @@
 
   const $ = (id) => document.getElementById(id);
   const SUPPORTED = /\.(txt|md|markdown|log|html?|epub|pdf)$/i;
+  // 手机 / 平板判定：视口宽度或触摸指针，标记为移动端以便阅读时隐藏侧栏
+  const isMobile = () => (window.matchMedia && matchMedia('(max-width: 700px)').matches)
+    || ('ontouchstart' in window && navigator.maxTouchPoints > 0)
+    || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  if (isMobile()) document.body.classList.add('is-mobile');
 
   const state = {
     configured: false,
@@ -171,12 +176,15 @@
     $('welcomeView').hidden = true;
     $('readerView').hidden = false;
     $('sidebar').style.display = '';
+    // 手机端进入阅读：隐藏网盘目录，正文全屏
+    if (isMobile()) document.body.classList.add('reading');
   }
 
   function showLibrary() {
     if (state.current) stopReader();
     $('readerView').hidden = true;
     $('welcomeView').hidden = false;
+    document.body.classList.remove('reading');
     renderShelf();
   }
 
