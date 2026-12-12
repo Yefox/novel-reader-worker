@@ -202,12 +202,19 @@
     if (state.current && state.current.controller) state.current.controller.setPrefs(state.prefs);
   }
 
+  // 目录面板开合：同步 body 类名，让正文在剩余可视区自动居中
+  function setToc(open) {
+    $('tocPanel').hidden = !open;
+    document.body.classList.toggle('toc-open', open);
+    if (open) buildToc();
+  }
+
   function stopReader() {
     if (state.current && state.current.controller) {
       try { state.current.controller.destroy(); } catch { /* ignore */ }
     }
     state.current = null;
-    $('tocPanel').hidden = true;
+    setToc(false);
     $('readerSettingsPanel').hidden = true;
     $('progressRange').value = 0;
     $('progressLabel').textContent = '0%';
@@ -370,12 +377,12 @@
     $('btnBrowse').onclick = () => navigate([]);
     $('btnRefresh').onclick = () => navigate(state.path);
     $('searchInput').oninput = renderFiles;
-    $('btnCloseToc').onclick = () => { $('tocPanel').hidden = true; };
+    $('btnCloseToc').onclick = () => setToc(false);
     $('btnCloseReaderSettings').onclick = () => { $('readerSettingsPanel').hidden = true; };
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        $('tocPanel').hidden = true;
+        setToc(false);
         $('readerSettingsPanel').hidden = true;
       }
     });
@@ -385,8 +392,7 @@
     $('btnBack').onclick = showLibrary;
     $('btnToc').onclick = () => {
       $('readerSettingsPanel').hidden = true;
-      $('tocPanel').hidden = !$('tocPanel').hidden;
-      if (!$('tocPanel').hidden) buildToc();
+      setToc($('tocPanel').hidden);
     };
     $('btnBookmark').onclick = () => {
       if (!state.current) return;
@@ -396,7 +402,7 @@
       if (!$('tocPanel').hidden) buildToc();
     };
     $('btnReaderSettings').onclick = () => {
-      $('tocPanel').hidden = true;
+      setToc(false);
       $('readerSettingsPanel').hidden = !$('readerSettingsPanel').hidden;
     };
 
