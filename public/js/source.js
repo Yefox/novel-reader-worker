@@ -141,6 +141,11 @@
     if (rule == null || rule === '') return [];
     let r = String(rule).trim();
 
+    // 快捷规则：input 本身是 DOM 元素，规则是纯属性/文本名（chapterName:"text" / chapterUrl:"href"）
+    if (input && input.nodeType === 1 && /^(text|owntext|html|all|outerhtml|textnodes|href|src|title|alt|value)$/i.test(r)) {
+      return queryElement(input, '', r.toLowerCase(), context);
+    }
+
     // || 兜底：依次尝试，取第一个非空结果
     if (r.includes('||')) {
       for (const alt of r.split('||')) {
@@ -176,21 +181,27 @@
     else if (/^\$\.?/.test(r) || /^\$\[/.test(r)) isJson = true;
 
     // 解析三段式 selector@attr@index（属性名段才作为 attr，纯数字/!N 作为 index）
-    let selector = r, attr = '', idxSpec = null;
+    // 同时支持 Legado 链式：tag.x / class.x / id.x 作为后代选择器拼回 selector
+    let selector = r, attr = '', idxSpec = null, jsExtract = null;
     const atParts = r.split('@');
     if (atParts.length > 1) {
       selector = atParts[0];
       const rest = atParts.slice(1);
       const attrTokens = [];
+      const chainTokens = [];
+      // 属性名白名单：这些段才当作「取属性」，其余按链式选择器处理
+      const ATTRS = /^(text|owntext|html|all|outerhtml|textnodes|href|src|title|alt|value|content|id|class|name|data[-\w]*|onclick)$/i;
       for (const seg of rest) {
         const s = seg.trim();
         if (!s) continue;
-        if (/^(\d+|!\d+|[\d,:\-]+)$/.test(s) && (!isJson)) { idxSpec = parseIndex(s); }
-        else attrTokens.push(s);
+        if (/^(\d+|!\d+|[\d,:\-]+)$/.test(s) && !isJson) { idxSpec = parseIndex(s); }
+        else if (/^js:/i.test(s)) { jsExtract = s.slice(3); }
+        else if (/^(tag|class|id)\./i.test(s)) { chainTokens.push(normalizeSelector(s)); }
+        else if (ATTRS.test(s)) { attrTokens.push(s); }
+        else { chainTokens.push(normalizeSelector(s)); }
       }
+      if (chainTokens.length) selector = selector + ' ' + chainTokens.join(' ');
       attr = attrTokens[attrTokens.length - 1] || '';
-      // 若 selector 形如 A@@B（链式子元素），把属性前的段用空格拼接
-      if (attrTokens.length > 1) selector = selector + ' ' + attrTokens.slice(0, -1).join(' ');
     }
 
     // 索引后缀 .N / !N
@@ -221,7 +232,41 @@
     }
 
     values = applyIndex(values, idxSpec);
-    return applyReplace(values, replacePair);
+    values = applyReplace(values, replacePair);
+    if (jsExtract) values = applyJs(values, jsExtract, context);
+    return values;
+  }
+
+  // 执行常见 @js: 提取片段（不 eval 任意代码，只识别安全模式）
+  function applyJs(values, expr, context) {
+    expr = String(expr).trim();
+    const out = [];
+    for (const raw of values) {
+      const s = String(raw);
+      let v = s;
+      // result.match(/正则/)[n]
+      let m = expr.match(/^result\.match\(\s*\/(.+?)\/([gimsuy]*)\s*\)\s*\[\s*(\d+)\s*\]/);
+      if (m) {
+        try {
+          const re = new RegExp(m[1], m[2] || '');
+          const mm = re.exec(s);
+          v = mm ? (mm[Number(m[3])] || '') : '';
+        } catch { v = ''; }
+      } else {
+        // result.replace(/正则/, '替换')
+        m = expr.match(/^result\.replace\(\s*\/(.+?)\/([gimsuy]*)\s*,\s*['"](.*?)['"]\s*\)/);
+        if (m) {
+          try { v = s.replace(new RegExp(m[1], m[2] || 'g'), m[3]); } catch { /* keep */ }
+        } else if (/^result$/.test(expr)) {
+          v = s;
+        } else if (/`\$\{book\.origin\}/.test(expr) || /\+\s*['"]/.test(expr)) {
+          // 简单字符串拼接兜底：忽略，返回原值（封面等辅助字段不影响正文）
+          v = s;
+        }
+      }
+      if (v) out.push(v);
+    }
+    return out;
   }
 
   function applyReplace(values, pair) {
@@ -237,9 +282,19 @@
     return doc;
   }
 
+  // 把 Legado 选择器前缀归一化为标准 CSS：
+  //   tag.a -> a, class.foo -> .foo, id.bar -> #bar, id.X@tag.a 由调用方拆段
+  function normalizeSelector(selector) {
+    return String(selector || '')
+      .replace(/\bid\.([\w-]+)/g, '#$1')
+      .replace(/\bclass\.([\w-]+)/g, '.$1')
+      .replace(/\btag\.([a-zA-Z][\w-]*)/g, '$1')
+      .trim();
+  }
+
   // 逐段查询：支持选择器中嵌入的 .N / !N 索引（如 .item.1 .title）
   function querySelectorChain(root, selector) {
-    let sel = String(selector || '').replace(/\bid\.([\w-]+)/g, '#$1').trim();
+    let sel = normalizeSelector(selector);
     if (!sel) return root.nodeType === 9 ? [root.body] : [root];
 
     // 按空格拆段（简单情况；选择器内含空格的引号属性暂不处理）
@@ -297,9 +352,12 @@
         out.push(texts.join('\n'));
       } else {
         let v = node.getAttribute && node.getAttribute(a);
-        if (v == null && a === 'href') v = node.getAttribute('href');
         if (v != null && String(v).trim()) {
-          out.push(context && context.base ? absoluteUrl(v, context.base) : String(v).trim());
+          // 仅链接类属性转绝对地址；onclick/自定义属性保持原值供 @js: 提取
+          if ((a === 'href' || a === 'src') && context && context.base) {
+            v = absoluteUrl(String(v), context.base);
+          }
+          out.push(String(v).trim());
         }
       }
     }
@@ -371,6 +429,18 @@
 
   // ------------------------------------------------------------ 高层解析 API --
   function first(rule, input, ctx) {
+    if (rule == null || rule === '') return '';
+    // && 拼接：多段各自取值，取每段第一个非空并用空格连接
+    if (String(rule).includes('&&')) {
+      const segs = String(rule).split('&&').filter((x) => x.trim());
+      if (segs.length > 1) {
+        const parts = segs.map((seg) => {
+          const vals = evalRule(input, seg.trim(), ctx);
+          return vals.length ? String(vals[0]).trim() : '';
+        }).filter(Boolean);
+        return parts.join(' ');
+      }
+    }
     const vals = evalRule(input, rule, ctx);
     return vals.length ? String(vals[0]).trim() : '';
   }
@@ -407,14 +477,25 @@
     }
 
     const doc = parseHtml(String(input || ''));
-    let sel = r.replace(/\bid\.([\w-]+)/g, '#$1');
-    // 去掉 @attr 部分（列表规则只要元素）
-    sel = sel.split('@')[0];
+    // 列表规则：把 @ 链式段(tag./class./id.)拼回选择器，丢弃 @attr 段
+    const atParts = r.split('@');
+    let sel = normalizeSelector(atParts[0]);
+    const chain = [];
+    const ATTRS = /^(text|owntext|html|all|outerhtml|href|src|title|alt|value|content|data[-\w]*)$/i;
+    for (const seg of atParts.slice(1)) {
+      const s = seg.trim();
+      if (!s || /^(\d+|!\d+|[\d,:\-]+)$/.test(s) || /^js:/i.test(s)) continue;
+      if (/^(tag|class|id)\./i.test(s)) chain.push(normalizeSelector(s));
+      else if (!ATTRS.test(s)) chain.push(normalizeSelector(s));
+    }
+    if (chain.length) sel = sel + ' ' + chain.join(' ');
+    // 段尾索引 .N（如 tag.tbody.0 -> tbody.0 取第1个 tbody）
+    let idxSpec = null;
+    const mIdx = sel.match(/^(.*?)\.(\d+)$/);
+    if (mIdx) { sel = mIdx[1]; idxSpec = parseIndex(mIdx[2]); }
     try {
       let nodes = Array.from(doc.querySelectorAll(sel));
-      // 索引后缀
-      const m = sel.match(/^(.*?)\.(\d+)$/);
-      if (m) { /* querySelectorAll 已含 .N 字面量，通常书源不这么写，忽略 */ }
+      if (idxSpec) nodes = applyIndex(nodes, idxSpec);
       return nodes;
     } catch { return []; }
   }
@@ -551,7 +632,7 @@
 
   window.SourceEngine = {
     search, bookInfo, toc, content,
-    evalRule, jsonPath, absoluteUrl, parseUrlOption,
+    evalRule, first, jsonPath, absoluteUrl, parseUrlOption,
     // 供调试/测试
     _internal: { splitTop, parseIndex, queryElement, fillTemplate }
   };
