@@ -2019,5 +2019,29 @@
     "searchUrl": "https://m.1kkk.com/search?title={{key}}&language=1",
     "variableComment": "",
     "weight": 0
+  },
+  {
+    "bookSourceName": "🏷番茄小说",
+    "bookSourceUrl": "https://fanqienovel.com",
+    "searchUrl": "https://novel.snssdk.com/api/novel/channel/homepage/search/search/v1/?device_platform=android&parent_enterfrom=novel_channel_search.tab.&aid=13&offset=0&q={{key}}",
+    "ruleSearch": {
+      "bookList": "$.data.ret_data[*]",
+      "name": "$.title##</?em>",
+      "author": "$.author",
+      "kind": "$.category",
+      "intro": "$.abstract",
+      "coverUrl": "$.thumb_url",
+      "bookUrl": "https://fanqienovel.com/api/reader/directory/detail?bookId={{$.book_id}}"
+    },
+    "ruleBookInfo": {},
+    "ruleToc": {
+      "chapterList": "$.data.chapterListWithVolume[0][*]",
+      "chapterName": "$.title",
+      "chapterUrl": "https://fq.skybook1.top/content?item_id={{$.itemId}}"
+    },
+    "ruleContent": {
+      "content": "$.data.content"
+    },
+    "header": "{\"CF-Access-Client-Id\":\"066ae0bfae965d8cc53adb0e7ac163ab.access\",\"CF-Access-Client-Secret\":\"cc5632ad6accfc0482dad7ebdcc628be442ab68473ca2a23561aed88e189936f\",\"Authorization\":\"Bearer skybook#\"}"
   }
 ]

@@ -404,13 +404,24 @@
   }
 
   // ------------------------------------------------------------------ fetch --
-  async function fetchPage(rawUrl, vars, base) {
+  // 解析书源级 header（Legado 常见 JSON 字符串或对象），供所有请求合并
+  function parseSourceHeader(source) {
+    const h = source && source.header;
+    if (!h) return {};
+    if (typeof h === 'object') return h;
+    try {
+      const o = JSON.parse(String(h));
+      return o && typeof o === 'object' ? o : {};
+    } catch { return {}; }
+  }
+
+  async function fetchPage(rawUrl, vars, base, sourceHeader) {
     const { url, options } = parseUrlOption(rawUrl, vars);
     if (!url) throw new Error('空地址');
     const payload = {
       url: absoluteUrl(url, base),
       method: options.method || 'GET',
-      headers: options.headers || {},
+      headers: Object.assign({}, sourceHeader || {}, options.headers || {}),
       charset: options.charset || ''
     };
     if (options.body != null) {
@@ -470,7 +481,11 @@
       let data = input;
       if (typeof data === 'string') { try { data = JSON.parse(data); } catch { data = null; } }
       if (data == null) return [];
-      const v = jsonPath(data, r.startsWith('$') ? r : '$' + (r ? '.' + r : ''));
+      let v = jsonPath(data, r.startsWith('$') ? r : '$' + (r ? '.' + r : ''));
+      // jsonPath 对数组/对象会返回 stringify 结果；列表规则需要还原为真实数组
+      if (typeof v === 'string' && /^[\[{]/.test(v)) {
+        try { v = JSON.parse(v); } catch { /* keep string */ }
+      }
       if (Array.isArray(v)) return v;
       if (v && typeof v === 'object') return [v];
       return [];
@@ -508,6 +523,13 @@
       return String(rule).replace(/\$(\d+)/g, (_, n) => m[parseInt(n, 10)] || '');
     }
     if (item && typeof item === 'object' && !(item.nodeType)) {
+      // JSON 对象项：规则若含 {{$.xxx}} 模板，先按当前项填充再求值
+      if (/\{\{\$\./.test(String(rule))) {
+        const filled = fillTemplate(String(rule), { __json: item });
+        // 纯 URL 模板（如 https://x.com/?id={{$.id}}）填充后直接作为值返回
+        if (/^https?:\/\//i.test(filled)) return filled;
+        return first(filled, item, ctx);
+      }
       // JSON 对象项：把对象序列化后按 JSONPath 取
       return first(rule, item, ctx);
     }
@@ -531,7 +553,7 @@
       page: String(page || 1),
       baseUrl: base
     };
-    const pageResult = await fetchPage(searchUrl, vars, base);
+    const pageResult = await fetchPage(searchUrl, vars, base, parseSourceHeader(source));
     const html = pageResult.text;
     const ctx = { base: pageResult.url };
 
@@ -561,7 +583,7 @@
 
   async function bookInfo(source, bookUrl) {
     const base = source.bookSourceUrl || '';
-    const page = await fetchPage(bookUrl, { baseUrl: base }, base);
+    const page = await fetchPage(bookUrl, { baseUrl: base }, base, parseSourceHeader(source));
     const ctx = { base: page.url };
     // 优先用详情规则，缺失字段才回退搜索规则（顺序不能反，否则同名规则被覆盖）
     const infoRule = source.ruleBookInfo || {};
@@ -583,7 +605,7 @@
   async function toc(source, bookUrl, info) {
     const base = source.bookSourceUrl || '';
     const tocUrl = (info && info.tocUrl) || bookUrl;
-    const page = await fetchPage(tocUrl, { baseUrl: base }, base);
+    const page = await fetchPage(tocUrl, { baseUrl: base }, base, parseSourceHeader(source));
     const ctx = { base: page.url };
     const rule = source.ruleToc || {};
     const items = listItems(rule.chapterList, page.text, ctx);
@@ -601,7 +623,7 @@
 
   async function content(source, chapterUrl) {
     const base = source.bookSourceUrl || '';
-    const page = await fetchPage(chapterUrl, { baseUrl: base }, base);
+    const page = await fetchPage(chapterUrl, { baseUrl: base }, base, parseSourceHeader(source));
     const ctx = { base: page.url };
     const rule = source.ruleContent || {};
     let text = first(rule.content, page.text, ctx);

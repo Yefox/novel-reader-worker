@@ -234,7 +234,7 @@ async function proxyFetch(input, timeoutMs) {
     'Accept': 'text/html,application/xhtml+xml,application/json,text/plain,*/*',
     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
   };
-  const allow = new Set(['referer', 'cookie', 'x-requested-with', 'origin', 'authorization', 'content-type', 'accept']);
+  const allow = new Set(['referer', 'cookie', 'x-requested-with', 'origin', 'authorization', 'content-type', 'accept', 'cf-access-client-id', 'cf-access-client-secret']);
   for (const [k, v] of Object.entries(input.headers || {})) {
     if (allow.has(String(k).toLowerCase()) && v != null) headers[String(k)] = String(v);
   }
