@@ -387,6 +387,8 @@ async function handleApi(request, env, url) {
 }
 
 // ---------------------------------------------------------------- access gate --
+// 站点访问口令总开关：设为 false 即暂时关闭口令保护（Secret 与代码均保留，改回 true 重新部署即可恢复）
+const SITE_PASSWORD_ENABLED = false;
 const AUTH_COOKIE = 'novel_auth';
 const AUTH_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
@@ -481,7 +483,7 @@ function cookieHeader(token, url, maxAge) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const protectedSite = !!String(env.APP_PASSWORD || '');
+    const protectedSite = SITE_PASSWORD_ENABLED && !!String(env.APP_PASSWORD || '');
 
     // 登录 / 登出 / 状态（始终可用，不受保护）
     if (url.pathname === '/api/login' && request.method === 'POST') {
