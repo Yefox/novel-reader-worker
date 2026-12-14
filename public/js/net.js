@@ -114,22 +114,21 @@
       return;
     }
 
-    // 书架：本地缓存的网络书
+    // 书架：本地保存的网络书（仅来源与目录，不含正文）
     const books = Store.netBooks();
     if (!books.length) {
-      list.innerHTML = '<div class="empty-hint">书架为空。<br>切到「搜索结果」搜书，打开后即加入书架并缓存。</div>';
+      list.innerHTML = '<div class="empty-hint">书架为空。<br>切到「搜索结果」搜书，打开后即加入书架（只保存目录，正文每次实时获取）。</div>';
       return;
     }
     books.forEach((nb) => {
       const row = document.createElement('div');
       row.className = 'net-item';
-      const pct = nb.progress ? Math.round(nb.progress * 100) : 0;
-      const cachedCount = Object.keys(nb.chapters || {}).length;
+      const totalChapters = (nb.toc || []).length;
       row.innerHTML =
         '<div class="net-cover">书</div>' +
         '<div class="net-meta">' +
           '<div class="net-name">' + esc(nb.name || nb.bookUrl) + '</div>' +
-          '<div class="net-sub">' + esc(nb.sourceName || '') + ' · 已缓存 ' + cachedCount + ' 章</div>' +
+          '<div class="net-sub">' + esc(nb.sourceName || '') + ' · 共 ' + totalChapters + ' 章</div>' +
         '</div>' +
         '<button class="source-del" title="移出书架">×</button>';
       row.onclick = (e) => {
@@ -142,7 +141,7 @@
       };
       row.querySelector('.source-del').onclick = (e) => {
         e.stopPropagation();
-        if (!confirm('把《' + (nb.name || '这本书') + '》移出书架？缓存的章节也会删除。')) return;
+        if (!confirm('把《' + (nb.name || '这本书') + '》移出书架？阅读进度也会一并删除。')) return;
         Store.removeNetBook(nb.sourceUrl, nb.bookUrl);
         renderList();
       };
@@ -213,23 +212,19 @@
     if (index < 0 || index >= nb.chapters.length) return;
     nb.index = index;
     const ch = nb.chapters[index];
-    const cached = Store.getNetBook(nb.sourceUrl, nb.bookUrl);
-    let text = cached && cached.chapters && cached.chapters[ch.url];
-    let fromCache = !!text;
-    if (!text) {
-      setStatus(null, '正在获取正文…');
-      try {
-        const result = await SourceEngine.content(nb.source, ch.url);
-        text = result.text;
-        Store.cacheChapter(nb.sourceUrl, nb.bookUrl, ch.url, text);
-      } catch (e) {
-        setStatus(false, '正文获取失败：' + e.message);
-        if (hooks.showText) hooks.showText('正文获取失败：' + e.message + '\n可稍后重试。');
-        return;
-      }
+    // 正文不写入书架（localStorage），每次阅读都实时抓取，避免占用浏览器存储。
+    let text;
+    setStatus(null, '正在获取正文…');
+    try {
+      const result = await SourceEngine.content(nb.source, ch.url);
+      text = result.text;
+    } catch (e) {
+      setStatus(false, '正文获取失败：' + e.message);
+      if (hooks.showText) hooks.showText('正文获取失败：' + e.message + '\n可稍后重试。');
+      return;
     }
     Store.saveNetBook(nb.sourceUrl, nb.bookUrl, { lastIndex: index, progress: index / Math.max(1, nb.chapters.length - 1) });
-    setStatus(true, (fromCache ? '已缓存 · ' : '') + (index + 1) + '/' + nb.chapters.length + ' 章');
+    setStatus(true, (index + 1) + '/' + nb.chapters.length + ' 章');
 
     if (hooks.showText) hooks.showText(text, ch.title);
     if (hooks.chapterState) {

@@ -103,21 +103,34 @@ window.Store = (function () {
     return Object.keys(all).length;
   }
 
-  // ---- 网络书缓存：按来源+书地址存目录与已读章节 ----
+  // ---- 网络书：书架只存来源与目录，不缓存正文 ----
   // key 形如 net:<sourceUrl>|<bookUrl>
   function netKey(sourceUrl, bookUrl) { return 'net:' + sourceUrl + '|' + bookUrl; }
-  function getNetBook(sourceUrl, bookUrl) { return get(netKey(sourceUrl, bookUrl), null); }
+  // 兼容旧数据：读取时剔除历史存入的正文缓存并回写，释放浏览器空间。
+  function stripCachedText(v) {
+    if (!v || typeof v !== 'object') return v;
+    if (v.chapters && typeof v.chapters === 'object' && Object.keys(v.chapters).length) {
+      delete v.chapters;
+      return v;
+    }
+    return v;
+  }
+  function getNetBook(sourceUrl, bookUrl) {
+    const key = netKey(sourceUrl, bookUrl);
+    const v = get(key, null);
+    if (v && v.chapters && typeof v.chapters === 'object' && Object.keys(v.chapters).length) {
+      const clean = stripCachedText(v);
+      set(key, clean);
+      return clean;
+    }
+    return v;
+  }
   function saveNetBook(sourceUrl, bookUrl, patch) {
     const key = netKey(sourceUrl, bookUrl);
-    const prev = get(key, { sourceUrl, bookUrl, chapters: {}, toc: [] });
+    const prev = stripCachedText(get(key, { sourceUrl, bookUrl, toc: [] })) || { sourceUrl, bookUrl, toc: [] };
     const next = Object.assign(prev, patch, { updatedAt: Date.now() });
     set(key, next);
     return next;
-  }
-  function cacheChapter(sourceUrl, bookUrl, chapterUrl, text) {
-    const nb = getNetBook(sourceUrl, bookUrl) || { sourceUrl, bookUrl, chapters: {}, toc: [] };
-    nb.chapters[chapterUrl] = text;
-    set(netKey(sourceUrl, bookUrl), nb);
   }
   function removeNetBook(sourceUrl, bookUrl) { set(netKey(sourceUrl, bookUrl), null); }
   function netBooks() {
@@ -126,7 +139,12 @@ window.Store = (function () {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k && k.indexOf(PREFIX + 'net:') === 0) {
-          const v = get(k.slice(PREFIX.length), null);
+          const itemKey = k.slice(PREFIX.length);
+          let v = get(itemKey, null);
+          if (v && v.chapters && typeof v.chapters === 'object' && Object.keys(v.chapters).length) {
+            v = stripCachedText(v);
+            set(itemKey, v);
+          }
           if (v && v.bookUrl) out.push(v);
         }
       }
@@ -138,6 +156,6 @@ window.Store = (function () {
     get, set, books, getBook, saveBook, removeBook, clearBooks,
     addBookmark, removeBookmark, prefs, setPrefs,
     sources, getSource, saveSource, removeSource, importSources, replaceSources,
-    getNetBook, saveNetBook, cacheChapter, removeNetBook, netBooks
+    getNetBook, saveNetBook, removeNetBook, netBooks
   };
 })();
