@@ -243,8 +243,12 @@ async function proxyFetch(input, timeoutMs) {
   }
   const init = { method, headers, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) };
   if (method === 'POST') {
-    if (typeof input.body === 'string') init.body = input.body;
-    else if (input.body && typeof input.body === 'object') {
+    if (typeof input.body === 'string') {
+      init.body = input.body;
+      if (!headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+      }
+    } else if (input.body && typeof input.body === 'object') {
       init.body = JSON.stringify(input.body);
       if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     }

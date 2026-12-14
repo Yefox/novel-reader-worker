@@ -2043,5 +2043,51 @@
       "content": "$.data.content"
     },
     "header": "{\"CF-Access-Client-Id\":\"066ae0bfae965d8cc53adb0e7ac163ab.access\",\"CF-Access-Client-Secret\":\"cc5632ad6accfc0482dad7ebdcc628be442ab68473ca2a23561aed88e189936f\",\"Authorization\":\"Bearer skybook#\"}"
+  },
+  {
+    "bookSourceName": "UAA小说(一夜春宵)",
+    "bookSourceUrl": "https://www.yiyechunxiao.com",
+    "enabled": true,
+    "searchUrl": "https://www.yiyechunxiao.com/search/?q={{key}}",
+    "ruleSearch": {
+      "bookList": ".novel-item",
+      "name": ".title@text",
+      "author": ".author@text",
+      "coverUrl": ".cover img@data-src",
+      "bookUrl": ".title@href"
+    },
+    "ruleToc": {
+      "chapterList": ".chapter-list a",
+      "chapterName": "h4@text",
+      "chapterUrl": "href"
+    },
+    "ruleContent": {
+      "content": ".content@html"
+    }
+  },
+  {
+    "bookSourceName": "桃色小说",
+    "bookSourceUrl": "https://www.powenwu2.com",
+    "enabled": true,
+    "searchUrl": "/modules/article/search.php,{\"method\":\"POST\",\"body\":\"searchtype=all&searchkey={{key}}\"}",
+    "ruleSearch": {
+      "bookList": ".c_row",
+      "name": ".c_subject a@text",
+      "author": ".c_tag@text##.*作者[：:]([^\\s]+).*##$1",
+      "coverUrl": ".fl img@src",
+      "bookUrl": ".c_subject a@href"
+    },
+    "ruleBookInfo": {
+      "tocUrl": "a.b_hot@href",
+      "author": ".c_tag@text"
+    },
+    "ruleToc": {
+      "chapterList": "dl.index dd a",
+      "chapterName": "text",
+      "chapterUrl": "href"
+    },
+    "ruleContent": {
+      "content": ".acontent@html"
+    }
   }
 ]

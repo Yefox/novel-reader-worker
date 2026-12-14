@@ -302,8 +302,13 @@ async function handleProxy(request) {
   const init = { method, headers, redirect: 'follow' };
   if (method === 'POST') {
     const body = input.body;
-    if (typeof body === 'string') init.body = body;
-    else if (body && typeof body === 'object') {
+    if (typeof body === 'string') {
+      init.body = body;
+      // 表单字符串默认补全 Content-Type，否则多数站点无法解析 POST 参数
+      if (!headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+      }
+    } else if (body && typeof body === 'object') {
       init.body = JSON.stringify(body);
       if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     }

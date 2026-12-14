@@ -175,7 +175,7 @@
     let isJson = false;
 
     // 显式前缀
-    if (r.startsWith('@json:')) { isJson = true; r = r.slice(6).trim(); }
+    if (/^@json:/i.test(r)) { isJson = true; r = r.replace(/^@json:/i, '').trim(); }
     else if (r.startsWith('@css:') || r.startsWith('@jsoup:')) { r = r.replace(/^@(css|jsoup):/, '').trim(); }
     else if (r.startsWith('@xpath:')) r = r.replace(/^@xpath:/, '').trim();
     else if (/^\$\.?/.test(r) || /^\$\[/.test(r)) isJson = true;
@@ -369,6 +369,10 @@
     return String(str == null ? '' : str).replace(/\{\{([^}]+)\}\}/g, (_, expr) => {
       const key = String(expr).trim();
       if (vars[key] != null) return String(vars[key]);
+      // Legado 常见表达式：java.encodeURI(key) / encodeURIComponent(key) / java.encodeURIComponent(key)
+      // vars.key 已是 encodeURIComponent 结果，直接返回避免二次编码
+      const enc = /^(?:java\.)?(?:encodeURIComponent|encodeURI|urlEncode)\(\s*(?:key|searchKey)\s*\)$/i.exec(key);
+      if (enc) return vars.key != null ? String(vars.key) : '';
       if (key.startsWith('$.')) {
         const v = jsonPath(vars.__json || {}, key);
         return v == null ? '' : String(v);
@@ -474,7 +478,7 @@
     }
     // 显式 json
     let isJson = false;
-    if (r.startsWith('@json:')) { isJson = true; r = r.slice(6).trim(); }
+    if (/^@json:/i.test(r)) { isJson = true; r = r.replace(/^@json:/i, '').trim(); }
     else if (/^\$\.?/.test(r) || /^\$\[/.test(r)) isJson = true;
 
     if (isJson) {
