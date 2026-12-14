@@ -1,5 +1,6 @@
 node_modules/
 .dev.vars
+.deploy.env
 dist/
 .wrangler/
 reports/
