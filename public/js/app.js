@@ -172,6 +172,16 @@
   }
 
   // --------------------------------------------------------------- reader --
+  // 侧栏 Tab 切换：我的网盘 / 网络资源
+  function switchSideTab(tab) {
+    const isNet = tab === 'net';
+    $('viewDav').hidden = isNet;
+    $('viewNet').hidden = !isNet;
+    $('tabDav').classList.toggle('active', !isNet);
+    $('tabNet').classList.toggle('active', isNet);
+    if (isNet) { Net.renderList(); }
+  }
+
   function showReader() {
     $('welcomeView').hidden = true;
     $('readerView').hidden = false;
@@ -182,10 +192,13 @@
 
   function showLibrary() {
     if (state.current) stopReader();
+    if (window.Net && Net.isNetReading()) Net.exitReader();
     $('readerView').hidden = true;
     $('welcomeView').hidden = false;
     document.body.classList.remove('reading');
+    $('netChapterNav').hidden = true;
     renderShelf();
+    if (window.Net) Net.renderList();
   }
 
   function applyPrefs() {
@@ -242,6 +255,24 @@
   }
 
   function buildToc() {
+    // 网络书：目录来自 Net 模块的章节列表
+    if (window.Net && Net.isNetReading()) {
+      const list = $('tocList');
+      list.innerHTML = '';
+      const chapters = Net.currentChapters();
+      const head = document.createElement('div');
+      head.className = 'panel-head';
+      head.innerHTML = '<strong>目录</strong><span style="font-size:11px;color:var(--text-3)">' + chapters.length + ' 章</span>';
+      list.appendChild(head);
+      chapters.forEach((item) => {
+        const b = document.createElement('button');
+        b.className = 'toc-item';
+        b.textContent = item.label;
+        b.onclick = () => { Net.gotoChapter(item.position); setToc(false); };
+        list.appendChild(b);
+      });
+      return;
+    }
     if (!state.current) return;
     const list = $('tocList');
     list.innerHTML = '';
@@ -362,6 +393,7 @@
 
   function onReaderScroll() {
     if (!state.current || !state.current.controller) return;
+    if (state.current.net) return; // 网络书进度由 Net 模块按章节保存
     const c = state.current.controller;
     if (c.type === 'epub') return;
     const p = c.getProgress();
@@ -370,11 +402,75 @@
     flushProgress();
   }
 
+  // ----------------------------------------------------------- 网络书阅读 --
+  // 用纯文本阅读器显示网络章节（复用 reader.js 的 text reader）
+  function showNetText(text, title) {
+    stopReader();
+    showReader();
+    $('readerTitle').textContent = title || '网络小说';
+    $('readerMeta').textContent = '网络书源';
+    $('readerLoading').hidden = true;
+    $('pdfPages').hidden = true;
+    $('epubHost').hidden = true;
+    $('readerContent').hidden = false;
+    $('readerBody').scrollTop = 0;
+    const ctx = {
+      name: title || '网络小说',
+      path: '',
+      size: 0,
+      ext: '.txt',
+      source: { type: 'text', text },
+      saved: null,
+      content: $('readerContent'),
+      readerBody: $('readerBody'),
+      epubHost: $('epubHost'),
+      epubViewer: document.getElementById('epub-viewer'),
+      pdfPages: $('pdfPages'),
+      onProgress(p) {
+        $('progressRange').value = Math.round(p * 1000);
+        $('progressLabel').textContent = Math.round(p * 100) + '%';
+      },
+      onNotice(msg) { toast(msg); }
+    };
+    const controller = Reader.open(ctx);
+    state.current = { path: '', name: title, controller, net: true };
+    applyPrefs();
+  }
+
+  function netChapterState(st) {
+    $('netChapterNav').hidden = false;
+    $('btnPrevChapter').disabled = !st.havePrev;
+    $('btnNextChapter').disabled = !st.haveNext;
+    $('btnPrevChapter').style.opacity = st.havePrev ? '1' : '.45';
+    $('btnNextChapter').style.opacity = st.haveNext ? '1' : '.45';
+  }
+
   // ------------------------------------------------------------------ init --
   function bindEvents() {
+    if (window.Net) {
+      Net.bind({
+        toast,
+        switchTab: switchSideTab,
+        openReader(info) {
+          showReader();
+          $('readerTitle').textContent = info.name;
+          $('netChapterNav').hidden = false;
+        },
+        showText: showNetText,
+        chapterState: netChapterState,
+        buildToc
+      });
+    }
+    $('btnPrevChapter').onclick = () => Net.goChapter(-1);
+    $('btnNextChapter').onclick = () => Net.goChapter(1);
+
+    document.querySelectorAll('.side-tab').forEach((b) => {
+      b.onclick = () => switchSideTab(b.dataset.tab);
+    });
+
     $('brandHome').onclick = showLibrary;
     $('btnLibrary').onclick = showLibrary;
-    $('btnBrowse').onclick = () => navigate([]);
+    $('btnBrowse').onclick = () => { switchSideTab('dav'); navigate([]); };
     $('btnRefresh').onclick = () => navigate(state.path);
     $('searchInput').oninput = renderFiles;
     $('btnCloseToc').onclick = () => setToc(false);
@@ -384,6 +480,7 @@
       if (e.key === 'Escape') {
         setToc(false);
         $('readerSettingsPanel').hidden = true;
+        if ($('sourceModal')) $('sourceModal').hidden = true;
       }
     });
 

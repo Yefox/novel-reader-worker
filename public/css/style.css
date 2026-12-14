@@ -397,3 +397,87 @@ body[data-paginate="page"] .reader-content h2.chapter { break-before: page; }
   body.reading .sidebar { display: none; }
 }
 body.is-mobile.reading .sidebar { display: none; }
+
+/* ============ 侧栏 Tab：我的网盘 / 网络资源 ============ */
+.side-tabs {
+  flex: none; display: flex; border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+}
+.side-tab {
+  flex: 1; border: 0; background: transparent; color: var(--text-2);
+  padding: 13px 6px; font-size: 13px; font-weight: 600; position: relative;
+  transition: .15s;
+}
+.side-tab:hover { color: var(--primary); }
+.side-tab.active { color: var(--primary); }
+.side-tab.active::after {
+  content: ''; position: absolute; left: 20%; right: 20%; bottom: 0; height: 2px;
+  background: var(--primary); border-radius: 2px 2px 0 0;
+}
+.side-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.side-view[hidden] { display: none !important; }
+.net-head-actions { display: flex; gap: 6px; }
+.net-mode-bar {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 0 14px 10px; font-size: 12px;
+}
+.net-mode {
+  border: 1px solid var(--border); background: var(--panel); color: var(--text-2);
+  padding: 4px 12px; border-radius: 14px; font-size: 12px;
+}
+.net-mode.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.net-count { margin-left: auto; color: var(--text-3); font-size: 11px; }
+
+/* 网络结果条目 */
+.net-item {
+  display: flex; align-items: center; gap: 10px; padding: 10px;
+  border-radius: 8px; cursor: pointer; transition: background .12s;
+}
+.net-item:hover { background: var(--primary-soft); }
+.net-cover {
+  width: 40px; height: 54px; flex: none; border-radius: 4px; object-fit: cover;
+  background: var(--icon-bg); display: grid; place-items: center;
+  color: var(--text-3); font-size: 10px; overflow: hidden;
+}
+.net-cover img { width: 100%; height: 100%; object-fit: cover; }
+.net-meta { min-width: 0; flex: 1; }
+.net-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.net-sub { font-size: 11px; color: var(--text-3); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.net-tag {
+  font-size: 10px; color: var(--primary); background: var(--primary-soft);
+  padding: 2px 6px; border-radius: 4px; margin-left: 4px; white-space: nowrap;
+}
+.net-progress { width: 34px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; flex: none; }
+.net-progress i { display: block; height: 100%; background: var(--primary); }
+
+/* 书源管理弹窗 */
+.source-modal-card { width: min(680px, calc(100vw - 32px)); }
+.source-tip { font-size: 12px; color: var(--text-2); line-height: 1.7; margin: 0 0 12px; }
+.source-textarea {
+  width: 100%; min-height: 180px; resize: vertical; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace;
+  background: var(--panel-2); color: var(--text); outline: 0; line-height: 1.6;
+}
+.source-textarea:focus { border-color: var(--primary); }
+.source-list {
+  margin-top: 14px; max-height: 220px; overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.source-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 2px;
+  border-bottom: 1px solid var(--border); font-size: 12px;
+}
+.source-row-main { min-width: 0; flex: 1; }
+.source-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-row-url { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+.source-toggle {
+  border: 1px solid var(--border); background: var(--panel); color: var(--text-2);
+  padding: 3px 9px; border-radius: 12px; font-size: 11px; flex: none;
+}
+.source-toggle.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.source-del {
+  border: 0; background: transparent; color: var(--text-3); font-size: 16px; padding: 2px 6px; flex: none;
+}
+.source-del:hover { color: #c0392b; }
+.net-chapter-nav { display: flex; gap: 6px; margin-right: 4px; }

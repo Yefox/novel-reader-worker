@@ -70,8 +70,63 @@ window.Store = (function () {
   function prefs() { return Object.assign({}, DEFAULT_PREFS, get('prefs', {})); }
   function setPrefs(patch) { set('prefs', Object.assign(prefs(), patch)); }
 
+  // ---- 网络书源 ----
+  function sources() { return get('sources', {}); }
+  function getSource(url) { return sources()[url] || null; }
+  function saveSource(source) {
+    const all = sources();
+    all[source.bookSourceUrl] = Object.assign({ enabled: true }, source, { updatedAt: Date.now() });
+    set('sources', all);
+    return all[source.bookSourceUrl];
+  }
+  function removeSource(url) {
+    const all = sources();
+    delete all[url];
+    set('sources', all);
+  }
+  function importSources(list) {
+    let n = 0;
+    for (const s of list) {
+      if (s && s.bookSourceUrl && (s.searchUrl || s.ruleSearch)) { saveSource(s); n++; }
+    }
+    return n;
+  }
+
+  // ---- 网络书缓存：按来源+书地址存目录与已读章节 ----
+  // key 形如 net:<sourceUrl>|<bookUrl>
+  function netKey(sourceUrl, bookUrl) { return 'net:' + sourceUrl + '|' + bookUrl; }
+  function getNetBook(sourceUrl, bookUrl) { return get(netKey(sourceUrl, bookUrl), null); }
+  function saveNetBook(sourceUrl, bookUrl, patch) {
+    const key = netKey(sourceUrl, bookUrl);
+    const prev = get(key, { sourceUrl, bookUrl, chapters: {}, toc: [] });
+    const next = Object.assign(prev, patch, { updatedAt: Date.now() });
+    set(key, next);
+    return next;
+  }
+  function cacheChapter(sourceUrl, bookUrl, chapterUrl, text) {
+    const nb = getNetBook(sourceUrl, bookUrl) || { sourceUrl, bookUrl, chapters: {}, toc: [] };
+    nb.chapters[chapterUrl] = text;
+    set(netKey(sourceUrl, bookUrl), nb);
+  }
+  function removeNetBook(sourceUrl, bookUrl) { set(netKey(sourceUrl, bookUrl), null); }
+  function netBooks() {
+    const out = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(PREFIX + 'net:') === 0) {
+          const v = get(k.slice(PREFIX.length), null);
+          if (v && v.bookUrl) out.push(v);
+        }
+      }
+    } catch { /* ignore */ }
+    return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+
   return {
     get, set, books, getBook, saveBook, removeBook, clearBooks,
-    addBookmark, removeBookmark, prefs, setPrefs
+    addBookmark, removeBookmark, prefs, setPrefs,
+    sources, getSource, saveSource, removeSource, importSources,
+    getNetBook, saveNetBook, cacheChapter, removeNetBook, netBooks
   };
 })();

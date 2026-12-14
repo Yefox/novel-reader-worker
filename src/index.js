@@ -189,8 +189,130 @@ function decodeTextBuffer(buffer) {
   return { text: gb, encoding: 'GB18030' };
 }
 
+// ------------------------------------------------------------- web source proxy --
+// 用于「网络资源」书源：服务端代发请求绕过浏览器 CORS，并统一解码为 UTF-8 文本。
+// 只接受公网 http(s) 地址，禁止内网/回环，避免被当作内网探测代理。
+
+const PROXY_MAX_BYTES = 8 * 1024 * 1024; // 单页最多 8MB
+
+function isBlockedHost(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h === '::1' || h === '0.0.0.0') return true;
+  if (/^127\./.test(h) || /^10\./.test(h) || /^169\.254\./.test(h)) return true;
+  if (/^192\.168\./.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return true; // CGNAT
+  if (h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan')) return true;
+  // IPv6 私有/回环
+  if (h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true;
+  if (/^::ffff:/.test(h)) {
+    const ipv4 = h.slice(7);
+    return isBlockedHost(ipv4);
+  }
+  return false;
+}
+
+function safeProxyUrl(raw) {
+  let s = String(raw || '').trim();
+  if (!s) throw new Error('未指定地址');
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  const u = new URL(s);
+  if (!/^https?:$/i.test(u.protocol)) throw new Error('仅支持 http/https 地址');
+  if (isBlockedHost(u.hostname)) throw new Error('目标地址不在允许范围内');
+  u.hash = '';
+  return u;
+}
+
+async function decodeProxyResponse(resp, forcedCharset) {
+  const buf = await resp.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  if (bytes.length > PROXY_MAX_BYTES) throw new Error('页面内容过大');
+
+  // 优先：调用方指定编码
+  let charset = String(forcedCharset || '').trim();
+  // 其次：响应头 charset
+  if (!charset) {
+    const ct = resp.headers.get('content-type') || '';
+    const m = ct.match(/charset\s*=\s*["']?([^;"'\s]+)/i);
+    if (m) charset = m[1];
+  }
+  // 再次：HTML meta charset
+  if (!charset) {
+    const head = new TextDecoder().decode(bytes.slice(0, 4096));
+    const m = head.match(/<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i);
+    if (m) charset = m[1];
+  }
+
+  const norm = charset.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (norm && norm !== 'utf8') {
+    try {
+      return iconv.decode(Buffer.from(bytes), charset);
+    } catch { /* fall through */ }
+  }
+  // 默认按 UTF-8；若有大量替换字符，尝试 GB18030
+  const utf8 = new TextDecoder('utf-8').decode(bytes);
+  if (replacementCount(utf8) > 2) {
+    try { return iconv.decode(Buffer.from(bytes), 'gb18030'); } catch { /* ignore */ }
+  }
+  return utf8;
+}
+
+async function handleProxy(request) {
+  let input;
+  try { input = await request.json(); }
+  catch { return fail(400, '请求格式错误'); }
+
+  let target;
+  try { target = safeProxyUrl(input.url); }
+  catch (e) { return fail(400, e.message); }
+
+  const method = String(input.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/json,text/plain,*/*',
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8'
+  };
+  // 仅放行安全的自定义请求头
+  const allowHeaders = new Set(['referer', 'cookie', 'x-requested-with', 'origin', 'authorization', 'content-type', 'accept']);
+  for (const [k, v] of Object.entries(input.headers || {})) {
+    if (allowHeaders.has(String(k).toLowerCase()) && v != null) headers[String(k)] = String(v);
+  }
+  if (input.referer && !headers.Referer) {
+    try { headers.Referer = new URL(input.referer, target).toString(); } catch { /* ignore */ }
+  }
+
+  const init = { method, headers, redirect: 'follow' };
+  if (method === 'POST') {
+    const body = input.body;
+    if (typeof body === 'string') init.body = body;
+    else if (body && typeof body === 'object') {
+      init.body = JSON.stringify(body);
+      if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    }
+  }
+
+  try {
+    const resp = await fetch(target.toString(), init);
+    const text = await decodeProxyResponse(resp, input.charset);
+    return json({
+      ok: resp.ok,
+      status: resp.status,
+      url: resp.url || target.toString(),
+      finalUrl: resp.url || target.toString(),
+      text,
+      headers: { 'content-type': resp.headers.get('content-type') || '' }
+    });
+  } catch (e) {
+    return fail(502, '抓取失败：' + e.message);
+  }
+}
+
 async function handleApi(request, env, url) {
   const route = url.pathname;
+
+  if (route === '/api/proxy' && request.method === 'POST') {
+    return handleProxy(request);
+  }
 
   if (route === '/api/config' && request.method === 'GET') {
     const config = getConfig(env);
