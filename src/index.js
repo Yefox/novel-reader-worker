@@ -215,6 +215,10 @@ function isBlockedHost(host) {
 function safeProxyUrl(raw) {
   let s = String(raw || '').trim();
   if (!s) throw new Error('未指定地址');
+  // 显式协议但非 http(s) 的直接拒绝，避免 file://、javascript: 等被拼接误入
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && !/^https?:\/\//i.test(s)) {
+    throw new Error('仅支持 http/https 地址');
+  }
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
   const u = new URL(s);
   if (!/^https?:$/i.test(u.protocol)) throw new Error('仅支持 http/https 地址');
