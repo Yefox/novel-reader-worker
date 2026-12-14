@@ -385,20 +385,34 @@ body[data-paginate="page"] .reader-content h2.chapter { break-before: page; }
   .reader-meta { display: none; }
   .toc-panel, .reader-settings-panel { width: min(320px, 90vw); }
 }
-@media (max-width: 620px) {
+/* ============ 手机端：书架全屏 ↔ 正文全屏 两态切换 ============
+   书架态：侧栏（我的网盘 / 网络资源）占满屏幕，欢迎卡片与内容区隐藏，
+           搜索框、列表、底部状态都获得完整空间，便于搜索和点击；
+   正文态：加 body.reading，隐藏侧栏，阅读器占满屏幕；
+   返回书架（showLibrary）移除 reading，自动回到全屏书架。 */
+body.is-mobile .layout { flex-direction: column; }
+body.is-mobile .sidebar {
+  width: 100%; height: auto; flex: 1 1 auto;
+  border-right: 0; border-bottom: 0;
+}
+/* 书架态：内容区（欢迎卡片 / 阅读器容器）不占空间 */
+body.is-mobile .content { display: none; }
+/* 正文态：隐藏侧栏，内容区占满 */
+body.is-mobile.reading .sidebar { display: none; }
+body.is-mobile.reading .content { display: block; flex: 1 1 auto; min-height: 0; }
+
+@media (max-width: 700px) {
   :root { --sidebar-w: 100%; }
   .layout { flex-direction: column; }
-  .sidebar { width: 100%; height: 42vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .sidebar { width: 100%; height: auto; flex: 1 1 auto; border-right: 0; border-bottom: 0; }
   .topbar { padding: 0 12px; }
   .icon-btn span { display: none; }
   .form-row { flex-direction: column; gap: 0; }
-}
-
-/* 手机端阅读时隐藏网盘目录，正文占满屏幕；返回书架自动恢复 */
-@media (max-width: 700px) {
+  .welcome { display: none; }
+  .content { display: none; }
   body.reading .sidebar { display: none; }
+  body.reading .content { display: block; flex: 1 1 auto; min-height: 0; }
 }
-body.is-mobile.reading .sidebar { display: none; }
 
 /* ============ 侧栏 Tab：我的网盘 / 网络资源 ============ */
 .side-tabs {
