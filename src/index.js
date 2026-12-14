@@ -62,6 +62,20 @@ function getConfig(env) {
   }
 }
 
+const SAVED_TXT_MAX = 20 * 1024 * 1024; // 单本 TXT 上限 20MB
+
+// 仅允许 webbook/ 下的 .txt，文件名做白名单清理，拒绝路径穿越。
+function validateSavedPath(raw) {
+  const s = String(raw || '').trim().replace(/^\/+/, '');
+  if (!/^webbook\//i.test(s)) return '';
+  const name = s.slice('webbook/'.length);
+  if (!name || name.includes('/') || name.includes('\\')) return '';
+  if (name === '.' || name === '..' || name.startsWith('.') || !/\.txt$/i.test(name)) return '';
+  // 允许中英文、数字、空格与常见标点，其余替换为下划线
+  const safe = name.replace(/[^\w\u4e00-\u9fa5 .（）()《》【】\[\]·—\-_.]/g, '_').slice(0, 120);
+  return 'webbook/' + safe;
+}
+
 function normalizeSegments(input) {
   const out = [];
   for (const part of String(input || '').split('/')) {
@@ -316,6 +330,69 @@ async function handleApi(request, env, url) {
 
   if (route === '/api/proxy' && request.method === 'POST') {
     return handleProxy(request);
+  }
+
+  // ------------------------------------------------ 网络书 TXT 存档（WebDAV webbook/） --
+  // GET  /api/saved?path=webbook/xxx.txt          读取已保存的正文
+  // POST /api/saved  { path, text }               新建/整本覆盖保存（自动建目录）
+  // PATCH /api/saved { path, text }               追加内容（增量更新新章节）
+  // DELETE /api/saved?path=webbook/xxx.txt        删除存档
+  // 仅允许 webbook/ 下的 .txt，防止越界写入 WebDAV 其他目录。
+  if (route === '/api/saved') {
+    const config = getConfig(env);
+    if (!config) return fail(400, 'WebDAV 未配置');
+    const rawPath = url.searchParams.get('path') || '';
+    const savedPath = validateSavedPath(rawPath);
+
+    if (request.method === 'GET') {
+      if (!savedPath) return fail(400, '只允许操作 webbook/ 下的 .txt 文件');
+      const segs = savedPath.split('/');
+      try {
+        const resp = await davRequest(config, 'GET', segs, { headers: { 'Accept': 'text/plain, */*' } });
+        if (resp.status === 404) return json({ ok: false, missing: true, text: '' });
+        if (resp.status === 401 || resp.status === 403) return fail(401, 'WebDAV 认证失败');
+        if (!resp.ok) return fail(502, '读取存档失败：HTTP ' + resp.status);
+        return json({ ok: true, text: await resp.text(), path: savedPath });
+      } catch (e) { return fail(502, '读取存档失败：' + e.message); }
+    }
+
+    if (request.method === 'POST' || request.method === 'PATCH') {
+      let body;
+      try { body = await request.json(); }
+      catch { return fail(400, '请求体不是合法 JSON'); }
+      const target = validateSavedPath(body && body.path);
+      if (!target) return fail(400, '只允许操作 webbook/ 下的 .txt 文件');
+      const text = String((body && body.text) || '');
+      if (text.length > SAVED_TXT_MAX) return fail(400, '内容超过 ' + Math.round(SAVED_TXT_MAX / 1024 / 1024) + 'MB 上限');
+      try {
+        // 确保 webbook 目录存在（已存在时 WebDAV 返回 405，忽略）
+        const mk = await davRequest(config, 'MKCOL', ['webbook'], { isDir: true });
+        if (mk.status >= 400 && mk.status !== 405) return fail(502, '创建 webbook 目录失败：HTTP ' + mk.status);
+        const tSeg = target.split('/');
+        let putText = text;
+        if (request.method === 'PATCH') {
+          const cur = await davRequest(config, 'GET', tSeg);
+          if (cur.ok) putText = (await cur.text()) + text;
+          else if (cur.status !== 404) return fail(502, '读取现有存档失败：HTTP ' + cur.status);
+        }
+        const resp = await davRequest(config, 'PUT', tSeg, {
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: putText
+        });
+        if (resp.status < 200 || resp.status >= 300) return fail(502, '保存失败：HTTP ' + resp.status);
+        return json({ ok: true, path: target, bytes: new TextEncoder().encode(putText).length });
+      } catch (e) { return fail(502, '保存失败：' + e.message); }
+    }
+
+    if (request.method === 'DELETE') {
+      if (!savedPath) return fail(400, '只允许操作 webbook/ 下的 .txt 文件');
+      const segs = savedPath.split('/');
+      try {
+        const resp = await davRequest(config, 'DELETE', segs);
+        if (resp.status >= 400 && resp.status !== 404) return fail(502, '删除失败：HTTP ' + resp.status);
+        return json({ ok: true, path: savedPath });
+      } catch (e) { return fail(502, '删除失败：' + e.message); }
+    }
+    return fail(405, '不支持的请求方法');
   }
 
   if (route === '/api/config' && request.method === 'GET') {
