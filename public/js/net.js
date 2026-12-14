@@ -104,11 +104,13 @@
       setStatus(false, '请先导入书源');
       netMode = 'search';
       searchResults = [];
+      syncModeButtons();
       renderList();
       return;
     }
     if (reset) { searchPage = 1; searchResults = []; }
     netMode = 'search';
+    syncModeButtons();
     renderList();
     setStatus(null, '正在搜索 ' + sources.length + ' 个书源…');
     const needle = keyword.trim().toLowerCase();
@@ -210,9 +212,12 @@
     });
   }
 
+  function syncModeButtons() {
+    document.querySelectorAll('.net-mode').forEach((b) => b.classList.toggle('active', b.dataset.mode === netMode));
+  }
   function setMode(mode) {
     netMode = mode;
-    document.querySelectorAll('.net-mode').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+    syncModeButtons();
     renderList();
   }
 
@@ -433,14 +438,20 @@
       b.onclick = () => setMode(b.dataset.mode);
     });
     const input = $('netSearchInput');
+    const searchBtn = $('btnNetSearch');
+    const triggerSearch = () => {
+      const keyword = (input && input.value || '').trim();
+      if (!keyword) {
+        if (hooks.toast) hooks.toast('请输入书名后再搜索');
+        setMode('shelf');
+        return;
+      }
+      doSearch(keyword, true);
+    };
+    if (searchBtn) searchBtn.addEventListener('click', triggerSearch);
     if (input) {
-      let timer;
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { clearTimeout(timer); doSearch(input.value, true); }
-      });
-      input.addEventListener('input', () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => { if (input.value.trim()) doSearch(input.value, true); else setMode('shelf'); }, 600);
+        if (e.key === 'Enter') triggerSearch();
       });
     }
   }
