@@ -1,4 +1,4 @@
-/* 网络资源：书源管理、搜索、书架、网络书阅读调度。依赖 Store 与 SourceEngine。 */
+/* 网络资源：书源加载（来自 shuyuan.json）、搜索、书架、网络书阅读调度。依赖 Store 与 SourceEngine。 */
 (function () {
   'use strict';
 
@@ -26,93 +26,21 @@
     txt.textContent = text;
   }
 
-  // --------------------------------------------------------------- 书源管理 --
-  function renderSourceList() {
-    const box = $('sourceList');
-    if (!box) return;
-    const list = Object.values(Store.sources());
-    if (!list.length) {
-      box.innerHTML = '<div class="empty-hint" style="padding:18px">还没有书源，请在上方导入。</div>';
-      return;
-    }
-    box.innerHTML = '';
-    list.forEach((s) => {
-      const row = document.createElement('div');
-      row.className = 'source-row';
-      row.innerHTML =
-        '<div class="source-row-main">' +
-          '<div class="source-row-name">' + esc(s.bookSourceName || s.bookSourceUrl) + '</div>' +
-          '<div class="source-row-url">' + esc(s.bookSourceUrl) + '</div>' +
-        '</div>' +
-        '<button class="source-toggle ' + (s.enabled !== false ? 'on' : '') + '">' +
-          (s.enabled !== false ? '启用' : '停用') + '</button>' +
-        '<button class="source-del" title="删除">×</button>';
-      row.querySelector('.source-toggle').onclick = () => {
-        s.enabled = s.enabled === false;
-        Store.saveSource(s);
-        renderSourceList();
-        renderList();
-      };
-      row.querySelector('.source-del').onclick = () => {
-        if (!confirm('删除书源「' + (s.bookSourceName || s.bookSourceUrl) + '」？')) return;
-        Store.removeSource(s.bookSourceUrl);
-        renderSourceList();
-        renderList();
-      };
-      box.appendChild(row);
-    });
-  }
-
-  function openSourceModal() {
-    $('sourceModal').hidden = false;
-    $('sourceMsg').textContent = '';
-    $('sourceMsg').className = 'modal-msg';
-    renderSourceList();
-  }
-  function closeSourceModal() { $('sourceModal').hidden = true; }
-
-  function doImport(text) {
-    let data;
-    try { data = JSON.parse(text); }
-    catch (e) {
-      $('sourceMsg').className = 'modal-msg err';
-      $('sourceMsg').textContent = 'JSON 解析失败：' + e.message;
-      return;
-    }
-    let list = Array.isArray(data) ? data : [data];
-    // 兼容订阅返回 {sources:[...]} 或 {data:[...]}
-    if (!Array.isArray(list) && data && typeof data === 'object') {
-      list = data.sources || data.data || [data];
-    }
-    const n = Store.importSources(list);
-    $('sourceMsg').className = 'modal-msg ' + (n ? 'ok' : 'err');
-    $('sourceMsg').textContent = n ? ('已导入 ' + n + ' 个书源') : '未识别到有效书源';
-    if (n) {
-      $('sourceJson').value = '';
-      renderSourceList();
-      renderList();
-      setStatus(true, '已导入 ' + Object.keys(Store.sources()).length + ' 个书源');
-    }
-  }
-
-  async function importFromUrl() {
-    const url = $('sourceUrl').value.trim();
-    if (!url) { $('sourceMsg').textContent = '请填写订阅地址'; return; }
-    $('sourceMsg').className = 'modal-msg';
-    $('sourceMsg').textContent = '正在获取订阅…';
+  // ------------------------------------------- 书源：来自静态文件 shuyuan.json --
+  // 书源随代码部署，前端启动读取；不提供管理界面，也不写入服务端。
+  async function loadSources() {
     try {
-      const resp = await fetch('/api/proxy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url })
-      });
+      const resp = await fetch('/shuyuan.json', { cache: 'no-cache' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-      doImport(data.text || '');
-      if (data.text) $('sourceUrl').value = '';
+      let list = Array.isArray(data) ? data : (data && (data.sources || data.data)) || [];
+      const n = Store.replaceSources(list);
+      setStatus(n > 0, n > 0 ? ('已加载 ' + n + ' 个书源') : '书源文件为空');
+      renderList();
+      return n;
     } catch (e) {
-      $('sourceMsg').className = 'modal-msg err';
-      $('sourceMsg').textContent = '导入失败：' + e.message;
+      setStatus(false, '书源文件读取失败：' + e.message);
+      return 0;
     }
   }
 
@@ -331,12 +259,7 @@
     hooks = h || {};
     $('tabDav') && $('tabDav').addEventListener('click', () => hooks.switchTab && hooks.switchTab('dav'));
     $('tabNet') && $('tabNet').addEventListener('click', () => hooks.switchTab && hooks.switchTab('net'));
-    $('btnSourceManage') && $('btnSourceManage').addEventListener('click', openSourceModal);
-    $('btnCloseSourceModal') && $('btnCloseSourceModal').addEventListener('click', closeSourceModal);
-    $('sourceModalMask') && $('sourceModalMask').addEventListener('click', closeSourceModal);
-    $('btnImportSource') && $('btnImportSource').addEventListener('click', () => doImport($('sourceJson').value));
-    $('btnImportSourceUrl') && $('btnImportSourceUrl').addEventListener('click', importFromUrl);
-    $('btnNetRefresh') && $('btnNetRefresh').addEventListener('click', () => renderList());
+    $('btnNetRefresh') && $('btnNetRefresh').addEventListener('click', () => loadSources());
     document.querySelectorAll('.net-mode').forEach((b) => {
       b.onclick = () => setMode(b.dataset.mode);
     });
@@ -356,6 +279,6 @@
   window.Net = {
     bind, renderList, openBook, doSearch, setMode,
     goChapter, gotoChapter, loadChapter, currentChapters, isNetReading, exitReader,
-    openSourceModal, enabledSources
+    loadSources, enabledSources
   };
 })();

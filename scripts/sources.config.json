@@ -1,0 +1,12 @@
+{
+  "_说明": "书源自动体检配置。files 默认是站点随代码部署的 public/shuyuan.json；如需额外订阅可填 subscriptions。脚本会合并去重，并与 reports/.last-state.json 对比，只跑新增或规则变更的源。书源只在本机处理，不上传服务端。",
+  "subscriptions": [],
+  "files": [
+    "../public/shuyuan.json"
+  ],
+  "keyword": "斗破苍穹",
+  "timeoutMs": 15000,
+  "concurrency": 2,
+  "minContentLength": 40,
+  "chrome": ""
+}

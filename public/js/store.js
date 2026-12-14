@@ -91,6 +91,17 @@ window.Store = (function () {
     }
     return n;
   }
+  // 用静态书源文件的内容整体替换本地缓存（书源以文件为准）
+  function replaceSources(list) {
+    const all = {};
+    for (const s of (Array.isArray(list) ? list : [])) {
+      if (s && s.bookSourceUrl && (s.searchUrl || s.ruleSearch)) {
+        all[s.bookSourceUrl] = Object.assign({ enabled: true }, s, { updatedAt: Date.now() });
+      }
+    }
+    set('sources', all);
+    return Object.keys(all).length;
+  }
 
   // ---- 网络书缓存：按来源+书地址存目录与已读章节 ----
   // key 形如 net:<sourceUrl>|<bookUrl>
@@ -126,7 +137,7 @@ window.Store = (function () {
   return {
     get, set, books, getBook, saveBook, removeBook, clearBooks,
     addBookmark, removeBookmark, prefs, setPrefs,
-    sources, getSource, saveSource, removeSource, importSources,
+    sources, getSource, saveSource, removeSource, importSources, replaceSources,
     getNetBook, saveNetBook, cacheChapter, removeNetBook, netBooks
   };
 })();

@@ -480,7 +480,6 @@
       if (e.key === 'Escape') {
         setToc(false);
         $('readerSettingsPanel').hidden = true;
-        if ($('sourceModal')) $('sourceModal').hidden = true;
       }
     });
 
@@ -563,6 +562,8 @@
     } catch (e) {
       setStatus(false, '接口不可用');
     }
+    // 书源来自随代码部署的 shuyuan.json，启动时加载（与 WebDAV 是否配置无关）
+    if (window.Net && Net.loadSources) await Net.loadSources();
   }
 
   init();

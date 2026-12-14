@@ -450,34 +450,4 @@ body.is-mobile.reading .sidebar { display: none; }
 .net-progress { width: 34px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; flex: none; }
 .net-progress i { display: block; height: 100%; background: var(--primary); }
 
-/* 书源管理弹窗 */
-.source-modal-card { width: min(680px, calc(100vw - 32px)); }
-.source-tip { font-size: 12px; color: var(--text-2); line-height: 1.7; margin: 0 0 12px; }
-.source-textarea {
-  width: 100%; min-height: 180px; resize: vertical; box-sizing: border-box;
-  border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
-  font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace;
-  background: var(--panel-2); color: var(--text); outline: 0; line-height: 1.6;
-}
-.source-textarea:focus { border-color: var(--primary); }
-.source-list {
-  margin-top: 14px; max-height: 220px; overflow-y: auto;
-  border-top: 1px solid var(--border);
-}
-.source-row {
-  display: flex; align-items: center; gap: 10px; padding: 10px 2px;
-  border-bottom: 1px solid var(--border); font-size: 12px;
-}
-.source-row-main { min-width: 0; flex: 1; }
-.source-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source-row-url { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
-.source-toggle {
-  border: 1px solid var(--border); background: var(--panel); color: var(--text-2);
-  padding: 3px 9px; border-radius: 12px; font-size: 11px; flex: none;
-}
-.source-toggle.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.source-del {
-  border: 0; background: transparent; color: var(--text-3); font-size: 16px; padding: 2px 6px; flex: none;
-}
-.source-del:hover { color: #c0392b; }
 .net-chapter-nav { display: flex; gap: 6px; margin-right: 4px; }

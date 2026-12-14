@@ -100,10 +100,10 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
 
 侧栏「网络资源」标签可从网络小说站点搜索、阅读书籍，与 WebDAV 书架互不干扰。
 
-**导入书源**
-1. 切到「网络资源」→ 点「书源」。
-2. 粘贴阅读 App（Legado）书源 JSON（单个对象或数组均可），或填写书源订阅链接后点「导入链接」。
-3. 书源保存在本机浏览器（localStorage），可随时启用/停用/删除，无需改代码或重新部署。
+**书源来源**
+- 书源全部来自项目内的 `public/shuyuan.json`（阅读 App / Legado 格式的 JSON 数组），随代码一起部署。
+- 页面不提供书源管理界面；要增删书源，直接编辑该文件并重新部署即可。
+- 前端启动时会读取该文件并缓存在浏览器本地，仅用于本站抓取；点击「刷新」可重新加载。
 
 **使用**
 - 在搜索框输入书名（回车或停止输入 0.6 秒后自动搜索），会并行查询所有启用的书源并汇总结果。
@@ -120,7 +120,38 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
 **原理与安全**
 - 前端不直连小说站（避免 CORS），统一经 Worker 的 `/api/proxy` 服务端抓取并解码（UTF-8/GBK/Big5 等）。
 - 代理仅允许公网 http(s) 地址，拒绝内网/回环地址，避免被用作内网探测；仅放行常见安全请求头。
-- 受站点访问口令保护时，书源请求同样需要先登录。
+- 受站点访问口令保护时，书源请求同样需要先登录（口令功能当前关闭，Secret 保留，随时可恢复）。
+- 书源是随代码部署的静态文件，不在服务端保存、也没有管理入口；仅用于本站抓取。
+
+---
+
+## 书源自动体检（新书源发布后自动跑一遍）
+
+`scripts/check-sources.mjs` 会对书源执行完整链路冒烟测试：**搜索 → 详情 → 目录 → 正文**，并输出可用率报告。它直接复用前端 `public/js/source.js` 的 `SourceEngine`，结果与线上行为一致。
+
+**配置**：脚本默认读取站点随代码部署的 `public/shuyuan.json`。如需测试其它来源，可编辑 `scripts/sources.config.json`：`files` 填本地书源 JSON 路径，`subscriptions` 填订阅地址（支持 JSON 与 base64）；`keyword` 是测试用的搜索词。
+
+```bash
+npm run check:sources          # 默认：只测「新增或规则变更」的书源
+npm run check:sources:all      # 强制全量测试
+npm run check:sources:static   # 不联网，只检查书源规则结构是否完整
+```
+
+也可直接调用脚本：
+
+```bash
+node scripts/check-sources.mjs                              # 默认测 public/shuyuan.json
+node scripts/check-sources.mjs --url https://example.com/subscribe --keyword 斗破苍穹
+node scripts/check-sources.mjs --file ./my-sources.json --all --limit 5
+node scripts/check-sources.mjs --only-new --out ./reports
+node scripts/check-sources.mjs --help
+```
+
+**增量原理**：每本书源按 `bookSourceUrl` 与搜索/详情/目录/正文规则生成指纹，存于 `reports/.last-state.json`。新书源发布后订阅里出现新指纹，下次运行就只测它；规则没变则直接跳过。
+
+**报告**：每次运行生成 `reports/source-check-<时间戳>.json` 与 `.md`，包含每个源的搜索结果数、目录章数、正文字数、耗时与失败原因。测试用无头 Chrome/Edge（自动探测，可用 `--chrome` 指定）加载本地页面，经本地 `/api/proxy` 抓取；依赖已装好的 `playwright-core` 与 `iconv-lite`，无需改 Worker 部署。
+
+> 判定「可用」的标准：搜索有结果、目录有章节、正文不少于 `minContentLength` 字。失败常见于目标站 403、规则过期或需要 Cookie，不一定是脚本问题。
 
 ---
 
@@ -162,6 +193,10 @@ novel-webdav-reader-worker/
 ├── package.json               # 依赖：wrangler、iconv-lite
 ├── src/index.js               # Worker 脚本：WebDAV 代理与编码识别
 ├── .dev.vars.example          # 本地开发配置模板
+├── scripts/                   # 书源自动体检
+│   ├── check-sources.mjs      # 搜索→详情→目录→正文 全链路测试（增量）
+│   └── sources.config.json    # 订阅地址 / 本地书源 / 测试关键词
+├── reports/                   # 体检报告与增量状态（本地生成，不入 git）
 └── public/                    # 网页静态资源
     ├── index.html
     ├── css/style.css
@@ -177,6 +212,6 @@ novel-webdav-reader-worker/
 
 - WebDAV 凭据只保存在 Cloudflare Worker Secrets 中，不会下发到浏览器。
 - WebDAV 请求只发往已配置的主机；`/api/proxy`（网络书源用）仅允许公网 http(s)，拒绝内网/回环地址，避免被用作内网探测代理。
-- 书源由读者自行导入并保存在本机浏览器；书源指向的第三方站点内容不受本站控制，请只导入可信书源。
+- 书源来自随代码部署的静态文件 `public/shuyuan.json`，**不在服务端保存、也没有管理界面**；浏览器仅缓存一份用于离线阅读。书源**仅用于本站抓取**你正在阅读的章节。书源指向的第三方站点内容不受本站控制，请只使用可信书源。
 - 阅读进度、书签、书源与网络书缓存都只存在读者自己的浏览器里，不上传服务器。
 - 建议使用应用专用密码，并在网盘侧开启二次验证。

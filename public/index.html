@@ -56,8 +56,7 @@
           <div class="sidebar-head">
             <div class="sidebar-title">网络资源</div>
             <div class="net-head-actions">
-              <button class="small-btn" id="btnSourceManage" title="管理书源">书源</button>
-              <button class="small-btn" id="btnNetRefresh" title="刷新">刷新</button>
+              <button class="small-btn" id="btnNetRefresh" title="重新加载书源">刷新</button>
             </div>
           </div>
           <div class="searchbox">
@@ -70,7 +69,7 @@
             <span class="net-count" id="netCount"></span>
           </div>
           <div class="file-list" id="netList">
-            <div class="empty-hint">尚未添加网络书源，点「书源」导入。</div>
+            <div class="empty-hint">正在从 shuyuan.json 加载书源…</div>
           </div>
           <div class="sidebar-foot">
             <span id="netStatusDot" class="status-dot"></span>
@@ -157,31 +156,6 @@
           </div>
         </section>
       </main>
-    </div>
-  </div>
-
-  <!-- 书源管理弹窗 -->
-  <div class="modal" id="sourceModal" hidden>
-    <div class="modal-mask" id="sourceModalMask"></div>
-    <div class="modal-card source-modal-card">
-      <div class="modal-head">
-        <h2>书源管理</h2>
-        <button class="close-x" id="btnCloseSourceModal">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="source-tip">粘贴阅读 App（Legado）书源 JSON，支持单个对象或数组。书源保存在本机浏览器，仅用于本站抓取。</p>
-        <textarea id="sourceJson" class="source-textarea" placeholder='[{"bookSourceName":"示例源","bookSourceUrl":"https://example.com","searchUrl":"/search?k={{key}}","ruleSearch":{...}}]'></textarea>
-        <div class="form-group" style="margin-top:12px">
-          <label>或从 URL 导入</label>
-          <input type="text" id="sourceUrl" placeholder="书源订阅地址（返回书源 JSON）">
-        </div>
-        <div class="modal-msg" id="sourceMsg"></div>
-        <div class="source-list" id="sourceList"></div>
-      </div>
-      <div class="modal-foot">
-        <button class="ghost-btn" id="btnImportSourceUrl">导入链接</button>
-        <button class="primary-btn" id="btnImportSource">导入书源</button>
-      </div>
     </div>
   </div>
 

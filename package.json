@@ -7,7 +7,10 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "secret": "wrangler secret put"
+    "secret": "wrangler secret put",
+    "check:sources": "node scripts/check-sources.mjs",
+    "check:sources:all": "node scripts/check-sources.mjs --all",
+    "check:sources:static": "node scripts/check-sources.mjs --no-browser --all"
   },
   "dependencies": {
     "iconv-lite": "^0.7.3"
