@@ -75,24 +75,24 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
 5. 修改配置
    重新执行对应的 `wrangler secret put ...`，然后运行 `npm run deploy` 使其生效。前端无需改动，也没有设置入口。
 
-## 访问口令保护（可选）
+## 网盘密码锁（当前启用的保护方式）
 
-给整个站点加一道口令：访问者需输入口令才能进入，验证通过后浏览器保存 30 天。
+站点本身无需口令，直接打开即可进入「网络资源」。但「我的网盘」受一道独立密码锁保护：默认不显示网盘文件，需在网盘页输入密码解锁后才能查看目录与正文。
 
-1. 新增一个 Secret（控制台或命令行二选一）：
-   ```bash
-   npx wrangler secret put APP_PASSWORD
-   ```
-   控制台方式：Worker → Settings → Variables and Secrets → Add → 类型选 Secret，名称 `APP_PASSWORD`。
-2. 重新 `npm run deploy`（或在控制台点 Deploy）。
-3. 再次访问站点，会先看到「访问验证」页面；输入口令即可进入。
+- 密码值复用 Secret `APP_PASSWORD`（即原来的全站访问口令）：
+  ```bash
+  npx wrangler secret put APP_PASSWORD
+  ```
+  控制台方式：Worker → Settings → Variables and Secrets → Add → 类型选 Secret，名称 `APP_PASSWORD`。
+- 每次打开网站（浏览器会话）都需重新输入一次；解锁状态为**会话级 Cookie**（不设过期时间，关闭浏览器即失效），刷新页面仍保持解锁。
+- 口令校验在 Worker 服务端完成，通过后写入 HttpOnly Cookie；未解锁时直接请求 `/api/list`、`/api/file` 也会返回 401，前端无法绕过。
+- 未设置 `APP_PASSWORD` 时网盘锁不启用（行为与早期版本一致）。
 
-说明：
-- 未设置 `APP_PASSWORD` 时不启用保护，站点行为与之前一致。
-- 口令校验在 Worker 服务端完成，验证通过后写入 HttpOnly Cookie，前端无法绕过。
-- 退出登录：访问 `https://你的域名/api/logout`。
-- Cookie 仅在 HTTPS 下带 `Secure` 标志；本地 `wrangler dev` 明文 HTTP 下也能正常测试。
-- 所有请求（含静态资源）都会先经过 Worker，因此静态页面同样受保护。
+锁定的范围**仅限网盘浏览**：
+- 受保护：`/api/list`（目录）、`/api/file`（网盘正文）
+- 不受影响：`/api/site`（共享书架）、`/api/saved`（TXT 存档）、`/api/proxy`（网络书源抓取）、`/api/config`。因此网络资源的搜索、书架同步、TXT 存档在未解锁时照常工作。
+
+> 全站访问口令开关（`SITE_PASSWORD_ENABLED`）当前为 `false`，代码与 Secret 均保留；如需恢复全站口令，把该开关改回 `true` 并重新部署即可。两者使用同一个 `APP_PASSWORD`，但 Cookie 相互独立。
 
 ---
 
@@ -132,7 +132,7 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
 **原理与安全**
 - 前端不直连小说站（避免 CORS），统一经 Worker 的 `/api/proxy` 服务端抓取并解码（UTF-8/GBK/Big5 等）。
 - 代理仅允许公网 http(s) 地址，拒绝内网/回环地址，避免被用作内网探测；仅放行常见安全请求头。
-- 受站点访问口令保护时，书源请求同样需要先登录（口令功能当前关闭，Secret 保留，随时可恢复）。
+- 书源抓取接口 `/api/proxy` 不受网盘密码锁影响，未解锁网盘时网络搜索照常可用。
 - 书源是随代码部署的静态文件，不在服务端保存、也没有管理入口；仅用于本站抓取。
 
 ---

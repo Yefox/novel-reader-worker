@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>阅架 · WebDAV 小说阅读器</title>
-  <link rel="stylesheet" href="css/style.css?v=share1">
+  <link rel="stylesheet" href="css/style.css?v=davlock1">
 </head>
 <body>
   <div id="app">
@@ -38,8 +38,19 @@
             <button class="small-btn" id="btnRefresh" title="刷新目录">刷新</button>
           </div>
           <div class="pathbar" id="pathbar"></div>
-          <div class="searchbox">
+          <div class="searchbox" id="davSearchBox">
             <input type="text" id="searchInput" placeholder="搜索当前目录…" autocomplete="off">
+          </div>
+          <!-- 网盘密码锁：未解锁时显示，覆盖目录列表 -->
+          <div class="dav-lock" id="davLock" hidden>
+            <div class="dav-lock-card">
+              <div class="dav-lock-icon">🔒</div>
+              <div class="dav-lock-title">我的网盘已锁定</div>
+              <p class="dav-lock-sub">请输入访问密码后查看网盘文件</p>
+              <input type="password" id="davPwd" placeholder="访问密码" autocomplete="current-password">
+              <button class="dav-lock-btn" id="btnDavUnlock" type="button">解锁</button>
+              <div class="dav-lock-msg" id="davLockMsg"></div>
+            </div>
           </div>
           <div class="file-list" id="fileList">
             <div class="empty-hint">正在连接…</div>
@@ -163,10 +174,10 @@
   <script src="vendor/jszip.min.js"></script>
   <script src="vendor/epub.min.js"></script>
   <script src="vendor/pdf.min.js"></script>
-  <script src="js/store.js?v=share1"></script>
+  <script src="js/store.js?v=davlock1"></script>
   <script src="js/reader.js"></script>
   <script src="js/source.js"></script>
-  <script src="js/net.js?v=share1"></script>
-  <script src="js/app.js?v=share1"></script>
+  <script src="js/net.js?v=davlock1"></script>
+  <script src="js/app.js?v=davlock1"></script>
 </body>
 </html>

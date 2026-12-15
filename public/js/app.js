@@ -17,8 +17,36 @@
     current: null,
     prefs: Store.prefs(),
     saveTimer: null,
-    loading: false
+    loading: false,
+    davEnabled: false,    // APP_PASSWORD 是否设置（网盘锁是否启用）
+    davUnlocked: true     // 本次会话网盘是否已解锁
   };
+
+  // 网盘锁界面：锁定时隐藏目录相关元素，显示密码面板
+  function applyDavLock(locked) {
+    state.davUnlocked = !locked;
+    $('davLock').hidden = !locked;
+    $('davSearchBox').hidden = locked;
+    $('fileList').hidden = locked;
+    const pathbar = $('pathbar');
+    if (pathbar) pathbar.hidden = locked;
+  }
+
+  async function unlockDav() {
+    const pwd = $('davPwd').value;
+    const msg = $('davLockMsg');
+    msg.textContent = '';
+    if (!pwd) { msg.textContent = '请输入密码'; return; }
+    try {
+      await api('/api/dav-login', { method: 'POST', body: JSON.stringify({ password: pwd }) });
+      $('davPwd').value = '';
+      applyDavLock(false);
+      setStatus(true, 'WebDAV 已连接');
+      await navigate([]);
+    } catch (e) {
+      msg.textContent = e.message || '解锁失败';
+    }
+  }
 
   // --------------------------------------------------------------- helpers --
   function toast(msg, ms = 2400) {
@@ -133,13 +161,19 @@
     state.loading = true;
     try {
       const data = await api('/api/list?path=' + encodeURIComponent(segments.join('/')));
+      if (state.davEnabled) applyDavLock(false);
       state.items = data.items || [];
       renderFiles();
       if (!state.configured) setStatus(true, '已连接 WebDAV');
     } catch (e) {
       state.items = [];
-      $('fileList').innerHTML = '<div class="empty-hint">' + esc(e.message) + '<br><br>请检查设置中的 WebDAV 信息</div>';
-      setStatus(false, '连接失败');
+      if (/网盘已锁定/.test(e.message)) {
+        applyDavLock(true);
+        setStatus(null, '网盘已锁定');
+      } else {
+        $('fileList').innerHTML = '<div class="empty-hint">' + esc(e.message) + '<br><br>请检查设置中的 WebDAV 信息</div>';
+        setStatus(false, '连接失败');
+      }
     } finally {
       state.loading = false;
     }
@@ -320,6 +354,13 @@
   }
 
   async function openBook(item) {
+    if (state.davEnabled && !state.davUnlocked) {
+      showLibrary();
+      switchSideTab('dav');
+      applyDavLock(true);
+      toast('网盘已锁定，请先输入密码解锁');
+      return;
+    }
     if (state.current && state.current.path === item.path) {
       showReader(); return;
     }
@@ -470,9 +511,11 @@
 
     $('brandHome').onclick = showLibrary;
     $('btnLibrary').onclick = showLibrary;
-    $('btnBrowse').onclick = () => { switchSideTab('dav'); navigate([]); };
+    $('btnBrowse').onclick = () => { switchSideTab('dav'); if (state.davUnlocked) navigate([]); };
     $('btnRefresh').onclick = () => navigate(state.path);
     $('searchInput').oninput = renderFiles;
+    $('btnDavUnlock').onclick = unlockDav;
+    $('davPwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlockDav(); });
     $('btnCloseToc').onclick = () => setToc(false);
     $('btnCloseReaderSettings').onclick = () => { $('readerSettingsPanel').hidden = true; };
 
@@ -547,17 +590,27 @@
     bindEvents();
     applyPrefs();
     renderShelf();
+    // 先检查网盘密码锁状态（会话级：关闭浏览器后需重新输入）
+    try {
+      const auth = await api('/api/dav-auth');
+      state.davEnabled = !!auth.enabled;
+      applyDavLock(state.davEnabled && !auth.unlocked);
+    } catch { /* 接口不可用时按未锁处理，避免误锁 */ }
     try {
       const cfg = await api('/api/config');
       state.configured = cfg.configured;
       if (cfg.configured) {
-        setStatus(true, 'WebDAV 已连接');
-        await navigate([]);
-        const book = new URLSearchParams(location.search).get('book');
-        if (book) openBook({ path: book, name: book.split('/').pop() || book, size: 0 });
+        if (!state.davUnlocked) {
+          setStatus(null, '网盘已锁定');
+        } else {
+          setStatus(true, 'WebDAV 已连接');
+          await navigate([]);
+          const book = new URLSearchParams(location.search).get('book');
+          if (book) openBook({ path: book, name: book.split('/').pop() || book, size: 0 });
+        }
       } else {
         setStatus(null, '未配置 WebDAV');
-        $('fileList').innerHTML = '<div class="empty-hint">请在 Worker Secrets 中<br>配置 WebDAV 信息</div>';
+        if (state.davUnlocked) $('fileList').innerHTML = '<div class="empty-hint">请在 Worker Secrets 中<br>配置 WebDAV 信息</div>';
       }
     } catch (e) {
       setStatus(false, '接口不可用');

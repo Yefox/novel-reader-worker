@@ -486,6 +486,7 @@ async function handleApi(request, env, url) {
   }
 
   if (route === '/api/list' && request.method === 'GET') {
+    if (!(await isDavUnlocked(request, env))) return fail(401, '网盘已锁定，请输入密码');
     const config = getConfig(env);
     if (!config) return fail(400, '请先在 Worker 中配置 WEBDAV_URL / WEBDAV_USER / WEBDAV_PASSWORD');
     const segments = normalizeSegments(url.searchParams.get('path') || '');
@@ -506,6 +507,7 @@ async function handleApi(request, env, url) {
   }
 
   if (route === '/api/file' && request.method === 'GET') {
+    if (!(await isDavUnlocked(request, env))) return fail(401, '网盘已锁定，请输入密码');
     const config = getConfig(env);
     if (!config) return fail(400, '请先在 Worker 中配置 WebDAV Secrets');
     const segments = normalizeSegments(url.searchParams.get('path') || '');
@@ -548,6 +550,8 @@ async function handleApi(request, env, url) {
 const SITE_PASSWORD_ENABLED = false;
 const AUTH_COOKIE = 'novel_auth';
 const AUTH_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+// 「我的网盘」专用密码锁：会话级（不设 Max-Age，关闭浏览器即失效），复用 APP_PASSWORD
+const DAV_AUTH_COOKIE = 'novel_dav';
 
 async function sha256Hex(text) {
   const data = new TextEncoder().encode(text);
@@ -573,6 +577,25 @@ async function isAuthed(request, env) {
   const password = String(env.APP_PASSWORD || '');
   if (!password) return true; // 未设置口令时不启用保护
   return cookieValue(request, AUTH_COOKIE) === await expectedToken(env);
+}
+
+// 网盘锁的校验值：与全站口令用不同盐，避免两个 cookie 互相通用
+async function expectedDavToken(env) {
+  return sha256Hex('novel-dav:' + String(env.APP_PASSWORD || ''));
+}
+
+// 网盘会话是否已解锁。未设置 APP_PASSWORD 时视为无需密码（不锁）
+async function isDavUnlocked(request, env) {
+  const password = String(env.APP_PASSWORD || '');
+  if (!password) return true;
+  return cookieValue(request, DAV_AUTH_COOKIE) === await expectedDavToken(env);
+}
+
+// 会话级 cookie：不写 Max-Age，浏览器关闭即失效；HttpOnly 防止脚本读取
+function davCookieHeader(token, url, clear = false) {
+  const secure = url.protocol === 'https:' ? '; Secure' : '';
+  const maxAge = clear ? '; Max-Age=0' : '';
+  return DAV_AUTH_COOKIE + '=' + token + '; Path=/; HttpOnly; SameSite=Lax' + maxAge + secure;
 }
 
 function loginPage() {
@@ -665,6 +688,23 @@ export default {
         protected: protectedSite,
         authenticated: protectedSite ? await isAuthed(request, env) : true
       });
+    }
+
+    // 网盘独立密码锁：状态查询与登录（始终可用，不受全站口令开关影响）
+    // enabled 取决于是否设置了 APP_PASSWORD；解锁为会话级 cookie（关浏览器即失效）
+    if (url.pathname === '/api/dav-auth' && request.method === 'GET') {
+      const enabled = !!String(env.APP_PASSWORD || '');
+      return json({ enabled, unlocked: await isDavUnlocked(request, env) });
+    }
+
+    if (url.pathname === '/api/dav-login' && request.method === 'POST') {
+      const password = String(env.APP_PASSWORD || '');
+      let input = '';
+      try { input = String((await request.json()).password || ''); } catch { /* ignore */ }
+      if (!password || input !== password) return fail(401, '网盘密码错误');
+      const res = json({ ok: true });
+      res.headers.set('Set-Cookie', davCookieHeader(await expectedDavToken(env), url));
+      return res;
     }
 
     // 其余请求：需要口令
