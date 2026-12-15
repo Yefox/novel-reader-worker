@@ -435,7 +435,8 @@ body.is-mobile .sidebar {
 }
 /* 书架态：内容区（欢迎卡片 / 阅读器容器）不占空间 */
 body.is-mobile .content { display: none; }
-/* 正文态：隐藏侧栏，内容区占满 */
+/* 正文态：隐藏顶部栏与侧栏，阅读器占满整屏 */
+body.is-mobile.reading .topbar { display: none; }
 body.is-mobile.reading .sidebar { display: none; }
 body.is-mobile.reading .content { display: block; flex: 1 1 auto; min-height: 0; }
 
@@ -448,6 +449,7 @@ body.is-mobile.reading .content { display: block; flex: 1 1 auto; min-height: 0;
   .form-row { flex-direction: column; gap: 0; }
   .welcome { display: none; }
   .content { display: none; }
+  body.reading .topbar { display: none; }
   body.reading .sidebar { display: none; }
   body.reading .content { display: block; flex: 1 1 auto; min-height: 0; }
 }
