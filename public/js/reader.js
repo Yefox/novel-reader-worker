@@ -144,13 +144,86 @@
   }
 
   // ----------------------------------------------------------------- EPUB ---
+  function xmlUnescape(s) {
+    return String(s || '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  }
+
+  // 直接从 EPUB 包内解析 toc.ncx，拿到完整目录。
+  // epub.js 对 EPUB3 的嵌套 nav.xhtml 只取顶层分卷（本例仅 3 项，且都指向封面），
+  // 而 NCX 里是完整的章节列表。返回项 position 为相对 OPF 目录的 href，可直接交给 rendition.display。
+  async function loadEpubTocFromNcx(buffer) {
+    if (!buffer || !window.JSZip) return null;
+    try {
+      const zip = await JSZip.loadAsync(buffer);
+
+      // 定位 OPF（默认 OEBPS/content.opf，以 container.xml 为准）
+      let opfPath = 'OEBPS/content.opf';
+      const container = zip.file('META-INF/container.xml');
+      if (container) {
+        const cxml = await container.async('string');
+        const m = cxml.match(/full-path\s*=\s*["']([^"']+\.opf)["']/i);
+        if (m) opfPath = m[1];
+      }
+      const slash = opfPath.lastIndexOf('/');
+      const opfDir = slash >= 0 ? opfPath.slice(0, slash + 1) : '';
+
+      // 定位 NCX：优先 OPF manifest 中声明的，否则取任意 .ncx
+      let ncxPath = '';
+      const opfFile = zip.file(opfPath);
+      if (opfFile) {
+        const oxml = await opfFile.async('string');
+        const nm = oxml.match(/<item[^>]*media-type\s*=\s*["']application\/x-dtbncx\+xml["'][^>]*href\s*=\s*["']([^"']+)["']/i)
+          || oxml.match(/<item[^>]*href\s*=\s*["']([^"']+\.ncx)["'][^>]*media-type\s*=\s*["']application\/x-dtbncx\+xml["']/i);
+        if (nm) ncxPath = nm[1];
+      }
+      let ncxFile = null;
+      if (ncxPath) {
+        const resolved = (opfDir && ncxPath.indexOf('/') < 0) ? opfDir + ncxPath : ncxPath;
+        ncxFile = zip.file(resolved) || zip.file(ncxPath);
+      }
+      if (!ncxFile) {
+        const candidate = Object.keys(zip.files).find((n) => /\.ncx$/i.test(n) && !zip.files[n].dir);
+        if (candidate) ncxFile = zip.file(candidate);
+      }
+      if (!ncxFile) return null;
+
+      const xml = await ncxFile.async('string');
+      const points = [];
+      const re = /<navPoint\b[^>]*>([\s\S]*?)<\/navPoint>/gi;
+      let m;
+      while ((m = re.exec(xml))) {
+        const block = m[1];
+        const tm = block.match(/<text\b[^>]*>([\s\S]*?)<\/text>/i);
+        const sm = block.match(/<content\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i);
+        if (!tm || !sm) continue;
+        let label = tm[1].replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '');
+        label = xmlUnescape(label).trim() || '章节';
+        let href = sm[1].trim();
+        // NCX src 相对 zip 根（如 OEBPS/Text/part05.xhtml），转成相对 OPF 目录
+        if (opfDir && href.indexOf(opfDir) === 0) href = href.slice(opfDir.length);
+        href = href.replace(/^\.?\//, '');
+        if (!href) continue;
+        points.push({ label, position: href });
+      }
+      return points.length ? points : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function createEpubReader(ctx) {
     const host = ctx.epubHost;
     const viewer = ctx.epubViewer;
     host.hidden = false;
     viewer.innerHTML = '';
 
-    const book = ePub(ctx.source.data);
+    // 留一份数据副本供 JSZip 解析 NCX（ePub() 之后原 buffer 可能被内部读取占用）
+    const rawData = ctx.source.data;
+    const ncxBuffer = (rawData && typeof rawData.slice === 'function') ? rawData.slice(0) : null;
+    const book = ePub(rawData);
     const rendition = book.renderTo(viewer, {
       width: '100%', height: '100%', spread: 'none', method: 'iframe', allowScriptedContent: false
     });
@@ -173,13 +246,24 @@
     rendition.themes.fontSize(theme.fontSize + 'px');
 
     const start = ctx.saved && ctx.saved.position;
-    const promise = rendition.display(start || undefined).then(() => {
+    const promise = rendition.display(start || undefined).then(async () => {
       ready = true;
-      toc = (book.navigation && book.navigation.toc || []).map((item, idx) => ({
-        id: 'e-' + idx,
-        label: item.label.trim(),
-        position: item.href
-      }));
+      // 优先用 NCX 的完整章节目录（EPUB3 嵌套 nav 常被老 epub.js 简化为几个分卷）
+      let ncxToc = null;
+      try { ncxToc = await loadEpubTocFromNcx(ncxBuffer); } catch (e) { /* 回退 */ }
+      if (ncxToc && ncxToc.length) {
+        toc = ncxToc.map((item, idx) => ({
+          id: 'e-' + idx,
+          label: item.label,
+          position: item.position
+        }));
+      } else {
+        toc = (book.navigation && book.navigation.toc || []).map((item, idx) => ({
+          id: 'e-' + idx,
+          label: String(item.label || '').trim(),
+          position: item.href
+        }));
+      }
       return true;
     });
 
