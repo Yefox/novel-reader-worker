@@ -162,8 +162,16 @@
               (book.lastChapter ? ' · ' + esc(book.lastChapter) : '') + '</div>' +
             '<div class="net-sub"><span class="net-tag">' + esc(book.__sourceName) + '</span></div>' +
           '</div>' +
-          (pct ? '<div class="net-progress"><i style="width:' + pct + '%"></i></div>' : '');
-        row.onclick = () => openBook(book);
+          (pct ? '<div class="net-progress"><i style="width:' + pct + '%"></i></div>' : '') +
+          '<button class="small-btn net-add-btn" title="加入我的书架"' + (cached ? ' disabled' : '') + '>' +
+            (cached ? '已在书架' : '加书架') + '</button>';
+        // 点行只试读，不写入书架；只有点「加书架」才入库
+        row.onclick = (e) => {
+          if (e.target.closest('.net-add-btn')) return;
+          openBook(book, { preview: true });
+        };
+        const addBtn = row.querySelector('.net-add-btn');
+        if (!cached) addBtn.onclick = (e) => { e.stopPropagation(); addToShelf(book, addBtn); };
         list.appendChild(row);
       });
       return;
@@ -172,7 +180,7 @@
     // 书架：本地保存的网络书（仅来源与目录，不含正文）
     const books = Store.netBooks();
     if (!books.length) {
-      list.innerHTML = '<div class="empty-hint">书架为空。<br>切到「搜索结果」搜书，打开后即加入书架（只保存目录，正文每次实时获取）。</div>';
+      list.innerHTML = '<div class="empty-hint">书架为空。<br>切到「搜索结果」搜书，点结果上的「加书架」按钮才会加入（只保存目录，正文每次实时获取）。</div>';
       return;
     }
     books.forEach((nb) => {
@@ -273,15 +281,50 @@
     }
   }
 
+  // ----------------------------------------------------------- 加入书架 --
+  async function addToShelf(book, btn) {
+    const source = book.source || Store.getSource(book.__source);
+    if (!source) { if (hooks.toast) hooks.toast('找不到该书源，请重新导入'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = '加入中…'; }
+    setStatus(null, '正在获取目录…');
+    let chapters = [], tocUrl = book.bookUrl, name = book.name;
+    try {
+      const info = await SourceEngine.bookInfo(source, book.bookUrl);
+      chapters = await SourceEngine.toc(source, book.bookUrl, info);
+      tocUrl = info.tocUrl || book.bookUrl;
+      name = book.name || info.name;
+    } catch (e) {
+      setStatus(false, '加入失败：' + e.message);
+      if (hooks.toast) hooks.toast('加入书架失败：' + e.message);
+      if (btn) { btn.disabled = false; btn.textContent = '加书架'; }
+      return;
+    }
+    if (!chapters.length) {
+      setStatus(false, '未解析到章节');
+      if (hooks.toast) hooks.toast('未解析到章节，无法加入书架');
+      if (btn) { btn.disabled = false; btn.textContent = '加书架'; }
+      return;
+    }
+    Store.saveNetBook(book.__source, book.bookUrl, {
+      name: name || '网络小说',
+      sourceName: book.__sourceName || source.bookSourceName,
+      toc: chapters, tocUrl
+    });
+    setStatus(true, '已加入书架 · ' + chapters.length + ' 章');
+    if (hooks.toast) hooks.toast('《' + (name || '这本书') + '》已加入书架');
+    if (btn) { btn.disabled = true; btn.textContent = '已在书架'; }
+  }
+
   // --------------------------------------------------------------- 打开书籍 --
-  async function openBook(book) {
+  async function openBook(book, opts) {
+    const preview = !!(opts && opts.preview);
     const source = book.source || Store.getSource(book.__source);
     if (!source) {
       if (hooks.toast) hooks.toast('找不到该书源，请重新导入');
       return;
     }
     const cached = Store.getNetBook(book.__source, book.bookUrl) || book.book || {};
-    const savedPath = cached.savedPath || '';
+    const savedPath = preview ? '' : (cached.savedPath || '');
     setStatus(null, '正在获取目录…');
     let chapters = cached.toc || [];
     let info = { name: book.name, tocUrl: cached.tocUrl || book.bookUrl };
@@ -305,10 +348,13 @@
       return;
     }
     const name = book.name || info.name || cached.name || '网络小说';
-    const nb = Store.saveNetBook(book.__source, book.bookUrl, {
-      name, sourceName: book.__sourceName || source.bookSourceName || cached.sourceName,
-      toc: chapters, tocUrl: info.tocUrl || book.bookUrl
-    });
+    // 试读模式：只在内存里构造，不写入书架 localStorage
+    const nb = preview
+      ? { lastIndex: 0 }
+      : Store.saveNetBook(book.__source, book.bookUrl, {
+          name, sourceName: book.__sourceName || source.bookSourceName || cached.sourceName,
+          toc: chapters, tocUrl: info.tocUrl || book.bookUrl
+        });
     currentNetBook = {
       sourceUrl: book.__source,
       bookUrl: book.bookUrl,
@@ -317,6 +363,7 @@
       chapters,
       savedPath,
       savedMap: null,
+      preview,
       index: Math.max(0, Math.min(chapters.length - 1, (nb.lastIndex || 0)))
     };
 
@@ -402,7 +449,9 @@
         } catch (e) { /* 追加失败不影响本次阅读 */ }
       }
     }
-    Store.saveNetBook(nb.sourceUrl, nb.bookUrl, { lastIndex: index, progress: index / Math.max(1, nb.chapters.length - 1) });
+    if (!nb.preview) {
+      Store.saveNetBook(nb.sourceUrl, nb.bookUrl, { lastIndex: index, progress: index / Math.max(1, nb.chapters.length - 1) });
+    }
     setStatus(true, (fromServer ? '网盘 · ' : '') + (index + 1) + '/' + nb.chapters.length + ' 章');
 
     if (hooks.showText) hooks.showText(text, ch.title);

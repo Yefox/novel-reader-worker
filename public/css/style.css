@@ -169,6 +169,8 @@ svg { width: 18px; height: 18px; fill: currentColor; }
 .small-btn:hover { border-color: var(--primary); color: var(--primary); }
 .net-save-btn { padding: 4px 7px; font-size: 11px; flex: none; white-space: nowrap; }
 .net-save-btn:disabled { opacity: .55; cursor: default; }
+.net-add-btn { padding: 4px 7px; font-size: 11px; flex: none; white-space: nowrap; }
+.net-add-btn:disabled { opacity: .55; cursor: default; }
 .pathbar {
   padding: 0 18px 10px; font-size: 12px; color: var(--text-2);
   white-space: nowrap; overflow-x: auto; display: flex; gap: 4px; align-items: center;
