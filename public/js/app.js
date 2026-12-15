@@ -564,6 +564,8 @@
     }
     // 书源来自随代码部署的 shuyuan.json，启动时加载（与 WebDAV 是否配置无关）
     if (window.Net && Net.loadSources) await Net.loadSources();
+    // 书架来自 WebDAV site/netlistshelf.json，所有访客共用一份（服务端为准）
+    if (window.Net && Net.loadShelf) await Net.loadShelf();
   }
 
   init();

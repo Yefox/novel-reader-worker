@@ -130,9 +130,13 @@ window.Store = (function () {
     const prev = stripCachedText(get(key, { sourceUrl, bookUrl, toc: [] })) || { sourceUrl, bookUrl, toc: [] };
     const next = Object.assign(prev, patch, { updatedAt: Date.now() });
     set(key, next);
+    markShelfDirty(); // 任何书架写入都安排同步到服务端
     return next;
   }
-  function removeNetBook(sourceUrl, bookUrl) { set(netKey(sourceUrl, bookUrl), null); }
+  function removeNetBook(sourceUrl, bookUrl) {
+    set(netKey(sourceUrl, bookUrl), null);
+    markShelfDirty();
+  }
   function netBooks() {
     const out = [];
     try {
@@ -152,10 +156,89 @@ window.Store = (function () {
     return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
+  // -------------------------------------------- 服务端共享书架（WebDAV site/netlistshelf.json） --
+  const SHELF_FILE = 'netlistshelf.json';
+  let shelfEtag = '';
+  let shelfTimer = null;
+
+  function setNetBooks(list) {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(PREFIX + 'net:') === 0) keys.push(k);
+      }
+      keys.forEach((k) => localStorage.removeItem(k));
+      (list || []).forEach((b) => {
+        if (b && b.bookUrl && b.sourceUrl) set(netKey(b.sourceUrl, b.bookUrl), b);
+      });
+    } catch (e) { console.warn('[store] setNetBooks failed', e); }
+  }
+
+  // 同一本书取 updatedAt 较大的；本地+远端合并，避免多访客并发互相覆盖
+  function mergeNetBooks(local, remote) {
+    const map = new Map();
+    (local || []).concat(remote || []).forEach((b) => {
+      if (!b || !b.bookUrl || !b.sourceUrl) return;
+      const k = b.sourceUrl + '|' + b.bookUrl;
+      const prev = map.get(k);
+      if (!prev || (b.updatedAt || 0) > (prev.updatedAt || 0)) map.set(k, b);
+    });
+    return Array.from(map.values());
+  }
+
+  async function saveShelfToServer() {
+    const books = netBooks().map((b) => { const c = Object.assign({}, b); delete c.chapters; return c; });
+    const data = { version: 1, updatedAt: Date.now(), books };
+    const put = (etag, payload) => fetch('/api/site', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file: SHELF_FILE, data: payload, baseEtag: etag })
+    }).then(async (r) => ({ r, j: await r.json().catch(() => ({})) }));
+    try {
+      let { r, j } = await put(shelfEtag, data);
+      if (r.status === 409 && j.conflict) {
+        // 别人改过：合并远端后重试一次
+        const merged = mergeNetBooks(books, j.data && j.data.books);
+        setNetBooks(merged);
+        shelfEtag = j.etag || '';
+        const retry = { version: 1, updatedAt: Date.now(), books: merged };
+        const res2 = await put(shelfEtag, retry);
+        r = res2.r; j = res2.j;
+      }
+      if (!r.ok) return { ok: false, error: j.error || ('HTTP ' + r.status) };
+      shelfEtag = j.etag || shelfEtag;
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+
+  // 防抖：翻章/加书等频繁变更合并成一次写
+  function markShelfDirty() {
+    clearTimeout(shelfTimer);
+    shelfTimer = setTimeout(() => { saveShelfToServer(); }, 800);
+  }
+
+  async function loadShelfFromServer() {
+    try {
+      const r = await fetch('/api/site?file=' + encodeURIComponent(SHELF_FILE), { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: j.error || ('HTTP ' + r.status), books: netBooks() };
+      shelfEtag = j.etag || '';
+      if (j.missing || !j.data || !Array.isArray(j.data.books)) {
+        // 服务端还没有书架文件：用本地数据做首次迁移
+        if (netBooks().length) await saveShelfToServer();
+        return { ok: true, books: netBooks(), migrated: true };
+      }
+      setNetBooks(j.data.books); // 服务端为准，所有访客看到同一份
+      return { ok: true, books: netBooks() };
+    } catch (e) { return { ok: false, error: e.message, books: netBooks() }; }
+  }
+
   return {
     get, set, books, getBook, saveBook, removeBook, clearBooks,
     addBookmark, removeBookmark, prefs, setPrefs,
     sources, getSource, saveSource, removeSource, importSources, replaceSources,
-    getNetBook, saveNetBook, removeNetBook, netBooks
+    getNetBook, saveNetBook, removeNetBook, netBooks,
+    setNetBooks, saveShelfToServer, markShelfDirty, loadShelfFromServer
   };
 })();

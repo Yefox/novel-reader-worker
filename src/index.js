@@ -76,6 +76,18 @@ function validateSavedPath(raw) {
   return 'webbook/' + safe;
 }
 
+const SITE_JSON_MAX = 5 * 1024 * 1024; // site/ 配置文件上限 5MB
+
+// 仅允许 site/ 下的 .json 配置文件（网站配置统一放这里），文件名做白名单清理，拒绝路径穿越。
+function validateSitePath(raw) {
+  let s = String(raw || '').trim().replace(/^\/+/, '');
+  if (/^site\//i.test(s)) s = s.slice('site/'.length); // 允许带或不带 site/ 前缀
+  if (!s || s.includes('/') || s.includes('\\')) return '';
+  if (s === '.' || s === '..' || s.startsWith('.') || !/\.json$/i.test(s)) return '';
+  const safe = s.replace(/[^\w\u4e00-\u9fa5.\-_]/g, '_').slice(0, 120);
+  return 'site/' + safe;
+}
+
 function normalizeSegments(input) {
   const out = [];
   for (const part of String(input || '').split('/')) {
@@ -335,6 +347,69 @@ async function handleApi(request, env, url) {
 
   if (route === '/api/proxy' && request.method === 'POST') {
     return handleProxy(request);
+  }
+
+  // -------------------------------------- 站点配置（WebDAV site/*.json，访客共用） --
+  // GET  /api/site?file=netlistshelf.json  读取配置（返回 data + etag）
+  // PUT  /api/site  { file, data, baseEtag }  写入（带 ETag 乐观锁，冲突返回 409）
+  // 仅允许 site/ 下的 .json，防止越界；site/ 目录自动创建。webbook/ 仍只存正文 TXT。
+  if (route === '/api/site') {
+    const config = getConfig(env);
+    if (!config) return fail(400, 'WebDAV 未配置');
+
+    if (request.method === 'GET') {
+      const target = validateSitePath(url.searchParams.get('file') || 'netlistshelf.json');
+      if (!target) return fail(400, '只允许读取 site/ 下的 .json 配置文件');
+      const segs = target.split('/');
+      try {
+        const resp = await davRequest(config, 'GET', segs, { headers: { 'Accept': 'application/json, */*' } });
+        if (resp.status === 404) return json({ ok: true, missing: true, data: null, etag: '' });
+        if (resp.status === 401 || resp.status === 403) return fail(401, 'WebDAV 认证失败');
+        if (!resp.ok) return fail(502, '读取配置失败：HTTP ' + resp.status);
+        const text = await resp.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+        return json({ ok: true, missing: false, data, etag: await sha256Hex(text), path: target });
+      } catch (e) { return fail(502, '读取配置失败：' + e.message); }
+    }
+
+    if (request.method === 'PUT') {
+      let body;
+      try { body = await request.json(); }
+      catch { return fail(400, '请求体不是合法 JSON'); }
+      const target = validateSitePath(body && body.file);
+      if (!target) return fail(400, '只允许操作 site/ 下的 .json 文件');
+      const data = body && body.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(400, 'data 必须是 JSON 对象');
+      let text;
+      try { text = JSON.stringify(data, null, 2); }
+      catch { return fail(400, 'data 无法序列化'); }
+      if (new TextEncoder().encode(text).length > SITE_JSON_MAX) return fail(400, '配置超过 5MB 上限');
+      const baseEtag = String((body && body.baseEtag) || '');
+      try {
+        // 确保 site 目录存在（已存在时 WebDAV 返回 405，忽略）
+        const mk = await davRequest(config, 'MKCOL', ['site'], { isDir: true });
+        if (mk.status >= 400 && mk.status !== 405) return fail(502, '创建 site 目录失败：HTTP ' + mk.status);
+        const segs = target.split('/');
+        const cur = await davRequest(config, 'GET', segs);
+        let curText = '';
+        if (cur.ok) curText = await cur.text();
+        else if (cur.status !== 404) return fail(502, '读取现有配置失败：HTTP ' + cur.status);
+        const curEtag = curText ? await sha256Hex(curText) : '';
+        // 乐观锁：客户端带上上次读到的 ETag，不一致说明别人改过，返回 409 让其合并重试
+        if (baseEtag && baseEtag !== curEtag) {
+          let curData = null;
+          try { curData = curText ? JSON.parse(curText) : null; } catch { /* ignore */ }
+          return json({ conflict: true, data: curData, etag: curEtag }, 409);
+        }
+        const resp = await davRequest(config, 'PUT', segs, {
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }, body: text
+        });
+        if (resp.status < 200 || resp.status >= 300) return fail(502, '保存配置失败：HTTP ' + resp.status);
+        return json({ ok: true, file: target, etag: await sha256Hex(text) });
+      } catch (e) { return fail(502, '保存配置失败：' + e.message); }
+    }
+    return fail(405, '不支持的请求方法');
   }
 
   // ------------------------------------------------ 网络书 TXT 存档（WebDAV webbook/） --

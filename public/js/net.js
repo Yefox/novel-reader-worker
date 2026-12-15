@@ -505,9 +505,18 @@
     }
   }
 
+  // 启动时从 WebDAV site/netlistshelf.json 载入共享书架（服务端为准），再刷新列表
+  async function loadShelf() {
+    if (!Store.loadShelfFromServer) return;
+    const res = await Store.loadShelfFromServer();
+    if (!res.ok) setStatus(false, '书架同步失败：' + (res.error || '未知错误') + '（暂用本地数据）');
+    renderList();
+    return res;
+  }
+
   window.Net = {
     bind, renderList, openBook, doSearch, setMode,
     goChapter, gotoChapter, loadChapter, currentChapters, isNetReading, exitReader,
-    loadSources, enabledSources, saveBookToServer
+    loadSources, enabledSources, saveBookToServer, loadShelf
   };
 })();
