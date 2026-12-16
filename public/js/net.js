@@ -9,6 +9,16 @@
   let currentNetBook = null;   // { sourceUrl, bookUrl, name, chapters, index }
   let hooks = {};
 
+  // 批量抓正文的并发与批间延迟：降低被目标站限流（429）的概率
+  const SAVE_BATCH_SIZE = 2;
+  const SAVE_BATCH_DELAY = 400;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // 旧版本曾把抓取失败写成占位文本存进 TXT，识别出来当作无效正文，触发联网重抓
+  // 占位固定格式：[章节名 获取失败：目标站点返回 XXX]，收紧匹配避免误伤含"获取失败"字样的正常正文
+  function isFailedPlaceholder(text) {
+    return /\[[^\]]{0,80}获取失败：目标站点返回\s*\d{3}[^\]]{0,40}\]/.test(String(text || ''));
+  }
+
   function esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -250,18 +260,21 @@
     let done = 0, failed = 0;
     setStatus(null, '正在保存 ' + chapters.length + ' 章到网盘…');
     const texts = new Array(chapters.length);
-    for (let i = 0; i < chapters.length; i += 4) {
-      const batch = chapters.slice(i, i + 4);
+    for (let i = 0; i < chapters.length; i += SAVE_BATCH_SIZE) {
+      const batch = chapters.slice(i, i + SAVE_BATCH_SIZE);
       const got = await Promise.all(batch.map(async (ch) => {
         try { return (await SourceEngine.content(source, ch.url)).text; }
-        catch (e) { failed++; return '[' + (ch.title || '章节') + ' 获取失败：' + e.message + ']'; }
+        catch (e) { failed++; return ''; } // 失败不写错误文本，留空以便下次联网重抓
       }));
       got.forEach((t, j) => { texts[i + j] = t; });
       done += got.length;
+      if (i + SAVE_BATCH_SIZE < chapters.length) await sleep(SAVE_BATCH_DELAY); // 批间延迟，降低限流概率
       if (i % 40 === 0) setStatus(null, '正在保存 ' + done + '/' + chapters.length + ' 章…');
     }
     let txt = savedHeader(nb.name, nb.sourceName, chapters.length);
-    chapters.forEach((ch, i) => { txt += savedBlock(i, ch, texts[i]); });
+    chapters.forEach((ch, i) => {
+      if (texts[i]) txt += savedBlock(i, ch, texts[i]); // 只写抓取成功的章节，失败章节不落盘
+    });
     try {
       await savedApi('POST', path, txt);
       Store.saveNetBook(nb.sourceUrl, nb.bookUrl, {
@@ -384,13 +397,16 @@
         setStatus(null, '发现 ' + (chapters.length - have) + ' 个新章节，正在追加…');
         try {
           let append = '';
-          for (let i = have; i < chapters.length; i += 3) {
-            const batch = chapters.slice(i, i + 3);
+          for (let i = have; i < chapters.length; i += SAVE_BATCH_SIZE) {
+            const batch = chapters.slice(i, i + SAVE_BATCH_SIZE);
             const texts = await Promise.all(batch.map(async (ch) => {
               try { return (await SourceEngine.content(source, ch.url)).text; }
-              catch (e) { return '[' + (ch.title || '章节') + ' 获取失败：' + e.message + ']'; }
+              catch (e) { return ''; } // 失败不写错误文本，留空以便下次联网重抓
             }));
-            texts.forEach((t, j) => { append += savedBlock(have + j, batch[j], t); });
+            texts.forEach((t, j) => {
+              if (t) append += savedBlock(have + j, batch[j], t); // 只追加成功的章节
+            });
+            if (i + SAVE_BATCH_SIZE < chapters.length) await sleep(SAVE_BATCH_DELAY);
           }
           if (append) {
             await savedApi('PATCH', savedPath, append);
@@ -424,7 +440,7 @@
     let text = '';
     let fromServer = false;
     const entry = nb.savedMap && nb.savedMap[index];
-    if (entry && entry.text) {
+    if (entry && entry.text && !isFailedPlaceholder(entry.text)) {
       text = entry.text;
       fromServer = true;
     }

@@ -419,6 +419,10 @@
     } catch { return {}; }
   }
 
+  // 目标站点偶发限流（429）时的退避重试：间隔 1.5 秒，最多重试 3 次。
+  const RETRY_429_DELAY = 1500;
+  const RETRY_429_MAX = 3;
+
   async function fetchPage(rawUrl, vars, base, sourceHeader) {
     const { url, options } = parseUrlOption(rawUrl, vars);
     if (!url) throw new Error('空地址');
@@ -431,13 +435,23 @@
     if (options.body != null) {
       payload.body = typeof options.body === 'string' ? fillTemplate(options.body, vars) : options.body;
     }
-    const resp = await fetch('/api/proxy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || ('抓取失败 HTTP ' + resp.status));
+    const body = JSON.stringify(payload);
+    let data, resp;
+    for (let attempt = 0; ; attempt++) {
+      resp = await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body
+      });
+      data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.error || ('抓取失败 HTTP ' + resp.status));
+      // 代理把上游状态码放在 data.status；429 为限流，退避后重试
+      if (data.ok === false && Number(data.status) === 429 && attempt < RETRY_429_MAX) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_429_DELAY));
+        continue;
+      }
+      break;
+    }
     if (data.ok === false) throw new Error('目标站点返回 ' + data.status);
     return { text: data.text || '', url: data.finalUrl || payload.url };
   }
