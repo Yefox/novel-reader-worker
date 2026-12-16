@@ -1,4 +1,4 @@
-# 阅架 · WebDAV 小说阅读器（Cloudflare Workers 版）
+# 简阅 · WebDAV 小说阅读器（Cloudflare Workers 版）
 
 把网页和 WebDAV 代理一起部署到 **Cloudflare Workers 免费计划**：没有服务器、没有数据库、不需要宝塔。WebDAV 地址、账号、密码全部保存为 Worker Secrets，前端网页没有任何设置入口。
 

@@ -604,7 +604,7 @@ function loginPage() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>访问验证 · 阅架</title>
+<title>访问验证 · 简阅</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}
@@ -622,7 +622,7 @@ button{width:100%;margin-top:14px;padding:10px;font-size:14px;color:#fff;backgro
 </head>
 <body>
 <div class="card">
-<h1>阅架 · 访问验证</h1>
+<h1>简阅 · 访问验证</h1>
 <p>请输入访问口令以继续阅读</p>
 <input id="pw" type="password" placeholder="访问口令" autocomplete="current-password" autofocus>
 <button id="go">进入</button>
