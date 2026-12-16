@@ -79,20 +79,6 @@ EPUB / PDF 会以流式转发，不整本读入内存；TXT 会在 Worker 内解
 
 站点本身无需口令，直接打开即可进入「网络资源」。但「我的网盘」受一道独立密码锁保护：默认不显示网盘文件，需在网盘页输入密码解锁后才能查看目录与正文。
 
-- 密码值复用 Secret `APP_PASSWORD`（即原来的全站访问口令）：
-  ```bash
-  npx wrangler secret put APP_PASSWORD
-  ```
-  控制台方式：Worker → Settings → Variables and Secrets → Add → 类型选 Secret，名称 `APP_PASSWORD`。
-- 每次打开网站（浏览器会话）都需重新输入一次；解锁状态为**会话级 Cookie**（不设过期时间，关闭浏览器即失效），刷新页面仍保持解锁。
-- 口令校验在 Worker 服务端完成，通过后写入 HttpOnly Cookie；未解锁时直接请求 `/api/list`、`/api/file` 也会返回 401，前端无法绕过。
-- 未设置 `APP_PASSWORD` 时网盘锁不启用（行为与早期版本一致）。
-
-锁定的范围**仅限网盘浏览**：
-- 受保护：`/api/list`（目录）、`/api/file`（网盘正文）
-- 不受影响：`/api/site`（共享书架）、`/api/saved`（TXT 存档）、`/api/proxy`（网络书源抓取）、`/api/config`。因此网络资源的搜索、书架同步、TXT 存档在未解锁时照常工作。
-
-> 全站访问口令开关（`SITE_PASSWORD_ENABLED`）当前为 `false`，代码与 Secret 均保留；如需恢复全站口令，把该开关改回 `true` 并重新部署即可。两者使用同一个 `APP_PASSWORD`，但 Cookie 相互独立。
 
 ---
 
