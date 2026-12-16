@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>阅架 · WebDAV 小说阅读器</title>
-  <link rel="stylesheet" href="css/style.css?v=topbar1">
+  <link rel="stylesheet" href="css/style.css?v=mobile1">
 </head>
 <body>
   <div id="app">
@@ -121,10 +121,6 @@
               <span class="reader-meta" id="readerMeta"></span>
             </div>
             <div class="reader-tools">
-              <div class="net-chapter-nav" id="netChapterNav" hidden>
-                <button class="tool-btn" id="btnPrevChapter" title="上一章">‹ 上一章</button>
-                <button class="tool-btn" id="btnNextChapter" title="下一章">下一章 ›</button>
-              </div>
               <button class="tool-btn" id="btnToc" title="目录">目录</button>
               <button class="tool-btn" id="btnBookmark" title="添加书签">☆ 书签</button>
               <button class="tool-btn" id="btnReaderSettings" title="阅读设置">Aa 设置</button>
@@ -137,6 +133,10 @@
             <div class="epub-host" id="epubHost" hidden><div id="epub-viewer"></div></div>
           </div>
           <div class="reader-footer">
+            <div class="net-chapter-nav" id="netChapterNav" hidden>
+              <button class="tool-btn" id="btnPrevChapter" title="上一章">‹ 上一章</button>
+              <button class="tool-btn" id="btnNextChapter" title="下一章">下一章 ›</button>
+            </div>
             <input type="range" id="progressRange" min="0" max="1000" value="0">
             <span class="progress-label" id="progressLabel">0%</span>
           </div>
@@ -178,6 +178,6 @@
   <script src="js/reader.js?v=epubtoc1"></script>
   <script src="js/source.js"></script>
   <script src="js/net.js?v=davlock1"></script>
-  <script src="js/app.js?v=davlock1"></script>
+  <script src="js/app.js?v=mobile1"></script>
 </body>
 </html>

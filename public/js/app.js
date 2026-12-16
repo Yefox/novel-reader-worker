@@ -22,6 +22,9 @@
     davUnlocked: true     // 本次会话网盘是否已解锁
   };
 
+  // 手机端锁定为滚动模式：仅覆盖内存偏好，不写回本地存储，避免污染桌面端设置
+  if (isMobile() && state.prefs.paginate !== 'scroll') state.prefs.paginate = 'scroll';
+
   // 网盘锁界面：锁定时隐藏目录相关元素，显示密码面板
   function applyDavLock(locked) {
     state.davUnlocked = !locked;
@@ -245,7 +248,13 @@
     $('lineHeightLabel').textContent = state.prefs.lineHeight.toFixed(1);
     $('widthLabel').textContent = state.prefs.width + 'px';
     document.querySelectorAll('.theme-dot').forEach((b) => b.classList.toggle('active', b.dataset.theme === state.prefs.theme));
-    document.querySelectorAll('.pill[data-paginate]').forEach((b) => b.classList.toggle('active', b.dataset.paginate === state.prefs.paginate));
+    document.querySelectorAll('.pill[data-paginate]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.paginate === state.prefs.paginate);
+      // 手机端锁定滚动：分页选项置灰不可选
+      const lockedPage = isMobile() && b.dataset.paginate === 'page';
+      b.disabled = lockedPage;
+      b.title = lockedPage ? '手机端固定为滚动模式' : '';
+    });
     if (state.current && state.current.controller) state.current.controller.setPrefs(state.prefs);
   }
 
@@ -572,7 +581,12 @@
       btn.onclick = () => { state.prefs.theme = btn.dataset.theme; Store.setPrefs(state.prefs); applyPrefs(); };
     });
     document.querySelectorAll('.pill[data-paginate]').forEach((btn) => {
-      btn.onclick = () => { state.prefs.paginate = btn.dataset.paginate; Store.setPrefs(state.prefs); applyPrefs(); };
+      btn.onclick = () => {
+        if (isMobile() && btn.dataset.paginate === 'page') return; // 手机端锁定滚动
+        state.prefs.paginate = btn.dataset.paginate;
+        Store.setPrefs(state.prefs);
+        applyPrefs();
+      };
     });
 
     $('btnClearShelf').onclick = () => {
