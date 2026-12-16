@@ -375,6 +375,7 @@
     }
     stopReader();
     showReader();
+    $('netChapterNav').hidden = true; // 加载期间先隐藏，加载完成后由 localChapterState 显示
     $('readerTitle').textContent = item.name;
     $('readerMeta').textContent = fmtSize(item.size);
     $('readerLoading').hidden = false;
@@ -417,6 +418,7 @@
           $('progressRange').value = Math.round(p * 1000);
           $('progressLabel').textContent = Math.round(p * 100) + '%';
           flushProgress();
+          localChapterState();
         },
         onNotice(msg) { toast(msg); }
       };
@@ -432,6 +434,7 @@
         else if (saved.progress > 0) controller.seek(saved.progress);
       }
       buildToc();
+      localChapterState();
       renderFiles();
       if (saved && saved.progress > 0) toast('已从 ' + Math.round(saved.progress * 100) + '% 继续阅读');
     } catch (e) {
@@ -450,6 +453,7 @@
     $('progressRange').value = Math.round(p * 1000);
     $('progressLabel').textContent = Math.round(p * 100) + '%';
     flushProgress();
+    localChapterState();
   }
 
   // ----------------------------------------------------------- 网络书阅读 --
@@ -487,12 +491,40 @@
     applyPrefs();
   }
 
+  // 统一的翻章按钮状态：网络书与本地书共用
+  function setChapterNavButtons(havePrev, haveNext) {
+    $('btnPrevChapter').disabled = !havePrev;
+    $('btnNextChapter').disabled = !haveNext;
+    $('btnPrevChapter').style.opacity = havePrev ? '1' : '.45';
+    $('btnNextChapter').style.opacity = haveNext ? '1' : '.45';
+  }
+
   function netChapterState(st) {
     $('netChapterNav').hidden = false;
-    $('btnPrevChapter').disabled = !st.havePrev;
-    $('btnNextChapter').disabled = !st.haveNext;
-    $('btnPrevChapter').style.opacity = st.havePrev ? '1' : '.45';
-    $('btnNextChapter').style.opacity = st.haveNext ? '1' : '.45';
+    setChapterNavButtons(st.havePrev, st.haveNext);
+  }
+
+  // 本地书：按当前章节索引更新翻章按钮（网络书由 Net 模块接管）
+  function localChapterState() {
+    if (!state.current || state.current.net) return;
+    const c = state.current.controller;
+    if (!c || typeof c.currentChapterIndex !== 'function') return;
+    const chapters = c.toc() || [];
+    const idx = c.currentChapterIndex();
+    $('netChapterNav').hidden = false;
+    setChapterNavButtons(idx > 0, chapters.length > 1 && idx < chapters.length - 1);
+  }
+
+  // 本地书翻章：跳到相邻目录项
+  function localGoChapter(delta) {
+    if (!state.current || state.current.net) return;
+    const c = state.current.controller;
+    if (!c || typeof c.currentChapterIndex !== 'function') return;
+    const chapters = c.toc() || [];
+    const target = c.currentChapterIndex() + delta;
+    if (target < 0 || target >= chapters.length) return;
+    c.goto(chapters[target].position);
+    localChapterState();
   }
 
   // ------------------------------------------------------------------ init --
@@ -511,8 +543,14 @@
         buildToc
       });
     }
-    $('btnPrevChapter').onclick = () => Net.goChapter(-1);
-    $('btnNextChapter').onclick = () => Net.goChapter(1);
+    $('btnPrevChapter').onclick = () => {
+      if (window.Net && Net.isNetReading()) Net.goChapter(-1);
+      else localGoChapter(-1);
+    };
+    $('btnNextChapter').onclick = () => {
+      if (window.Net && Net.isNetReading()) Net.goChapter(1);
+      else localGoChapter(1);
+    };
 
     document.querySelectorAll('.side-tab').forEach((b) => {
       b.onclick = () => switchSideTab(b.dataset.tab);

@@ -126,6 +126,16 @@
       getProgress() { return clamp(body.scrollTop / maxScroll(), 0, 1); },
       seek(p) { body.scrollTop = clamp(p, 0, 1) * maxScroll(); refreshTocPositions(); },
       toc() { refreshTocPositions(); return toc.map((t) => ({ ...t })); },
+      currentChapterIndex() {
+        const y = body.scrollTop + 20;
+        let idx = 0;
+        for (let i = 0; i < toc.length; i++) {
+          const node = el.querySelector('#' + CSS.escape(toc[i].id));
+          if (node && node.offsetTop <= y) idx = i;
+          else break;
+        }
+        return idx;
+      },
       goto(position) { body.scrollTop = clamp(position, 0, 1) * maxScroll(); },
       bookmark() {
         const p = this.getProgress();
@@ -300,6 +310,15 @@
         if (item) rendition.display(item.position);
       },
       toc() { return toc.map((t) => ({ ...t })); },
+      currentChapterIndex() {
+        const loc = rendition.currentLocation();
+        const href = loc && loc.start ? (loc.start.href || '') : '';
+        let idx = 0;
+        for (let i = 0; i < toc.length; i++) {
+          if (href && String(toc[i].position || '').split('#')[0] && href.endsWith(String(toc[i].position).split('#')[0])) { idx = i; break; }
+        }
+        return idx;
+      },
       goto(position) { if (position) rendition.display(position); },
       bookmark() {
         return {
@@ -441,6 +460,16 @@
       getProgress() { return clamp(body.scrollTop / maxScroll(), 0, 1); },
       seek(p) { body.scrollTop = clamp(p, 0, 1) * maxScroll(); },
       toc() { return toc.map((t) => ({ ...t })); },
+      currentChapterIndex() {
+        const page = currentPage();
+        let idx = 0;
+        for (let i = 0; i < toc.length; i++) {
+          const p = Number(toc[i].position);
+          if (isFinite(p) && p <= page) idx = i;
+          else break;
+        }
+        return idx;
+      },
       goto(position) {
         const wrap = host.querySelector('.pdf-page-wrap[data-page="' + position + '"]');
         if (wrap) wrap.scrollIntoView({ block: 'start' });
